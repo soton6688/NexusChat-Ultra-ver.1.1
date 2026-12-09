@@ -1,0 +1,2748 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>NexusChat Ultra | 次世代リアルタイム暗号化チャット</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- QR Code Generator & Scanner -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsQR@1.4.0/dist/jsQR.js"></script>
+    <!-- MQTT Real-time Broker Client -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <!-- Google Identity Services -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        html, body {
+            font-family: 'Inter', sans-serif;
+            overscroll-behavior-y: none;
+            height: 100dvh;
+            overflow: hidden;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        .message-body { white-space: pre-wrap; word-break: break-word; overflow-wrap: break-word; line-height: 1.45; }
+        .spoiler {
+            background-color: #334155;
+            color: #334155;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s, color 0.2s;
+            padding: 0 4px;
+            user-select: none;
+            display: inline;
+        }
+        .spoiler:hover, .spoiler.revealed {
+            background-color: #475569;
+            color: #f8fafc;
+        }
+        .sidebar-transition { transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); }
+        .mention-tag {
+            background-color: rgba(99, 102, 241, 0.28);
+            color: #c7d2fe;
+            font-weight: 700;
+            padding: 0 5px;
+            border-radius: 4px;
+        }
+        @keyframes pulse-red {
+            0%, 100% { border-color: rgba(239, 68, 68, 1); box-shadow: 0 0 20px rgba(239, 68, 68, 0.5); }
+            50% { border-color: rgba(239, 68, 68, 0.3); box-shadow: 0 0 4px rgba(239, 68, 68, 0.2); }
+        }
+        .debug-alert-pulse { animation: pulse-red 1s infinite; }
+    </style>
+</head>
+<body class="bg-[#0b0f19] text-slate-100 flex flex-col selection:bg-indigo-500 selection:text-white h-[100dvh] overflow-hidden">
+
+<!-- ヘッダー -->
+<header class="border-b border-slate-800 bg-[#0f172a]/95 backdrop-blur sticky top-0 z-40 px-4 py-3 flex items-center justify-between shadow-lg flex-shrink-0 h-[60px]">
+    <div class="flex items-center space-x-3 min-w-0">
+        <div class="relative flex-shrink-0">
+            <button type="button" onclick="toggleSidebar()" class="text-slate-300 hover:text-white p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 transition border border-slate-700 relative cursor-pointer" title="メニュー">
+                <i class="fa-solid fa-bars text-sm"></i>
+            </button>
+            <span id="sidebar-menu-badge-dot" class="absolute -top-1 -right-1 w-3 h-3 rounded-full hidden ring-2 ring-[#0f172a]"></span>
+        </div>
+        <div class="flex items-center space-x-2.5 cursor-pointer min-w-0" onclick="goToHome()">
+            <div class="bg-gradient-to-tr from-indigo-600 to-violet-500 text-white font-extrabold px-3 py-1.5 rounded-xl text-base sm:text-lg flex items-center justify-center shadow-md flex-shrink-0">
+                <i class="fa-solid fa-cube text-sm mr-1.5"></i>NexusChat
+            </div>
+            <span id="header-room-title" class="text-xs sm:text-sm text-slate-300 font-semibold truncate">チャットルーム</span>
+        </div>
+    </div>
+    <div class="flex items-center space-x-2 flex-shrink-0">
+        <span id="mqtt-status-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
+            <span id="mqtt-status-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span id="mqtt-status-text">待機中</span>
+        </span>
+        <button type="button" onclick="openSettingsChoiceModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2 rounded-xl text-xs font-semibold transition border border-slate-700 flex items-center space-x-1.5 cursor-pointer">
+            <i class="fa-solid fa-gear"></i>
+            <span>設定</span>
+        </button>
+        <button type="button" onclick="openParticipantsModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2 rounded-xl text-xs font-semibold transition border border-slate-700 flex items-center space-x-1.5 cursor-pointer">
+            <i class="fa-solid fa-users"></i>
+            <span id="participant-count-badge">1</span>
+        </button>
+    </div>
+</header>
+
+<!-- サイドバー -->
+<div id="sidebar-backdrop" onclick="toggleSidebar()" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden transition-opacity"></div>
+<aside id="app-sidebar" class="fixed top-0 left-0 bottom-0 w-80 max-w-[85vw] bg-[#111827] border-r border-slate-800 z-50 transform -translate-x-full sidebar-transition flex flex-col shadow-2xl">
+    <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div class="text-indigo-400 font-extrabold text-xl flex items-center space-x-2">
+            <i class="fa-solid fa-cube"></i>
+            <span>NexusChat Ultra</span>
+        </div>
+        <button type="button" onclick="toggleSidebar()" class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800 transition cursor-pointer">
+            <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+    </div>
+    <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <div class="space-y-1.5">
+            <button type="button" onclick="toggleSidebar(); goToHome();" class="w-full text-left bg-slate-900 hover:bg-slate-800 text-slate-200 px-4 py-3 rounded-xl border border-slate-800 flex items-center justify-between transition text-sm font-semibold cursor-pointer">
+                <span><i class="fa-solid fa-house mr-2 text-indigo-400"></i>トップページ</span>
+                <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
+            </button>
+            <button type="button" onclick="toggleSidebar(); createNewRoomFromSidebar();" class="w-full text-left bg-slate-900 hover:bg-slate-800 text-slate-200 px-4 py-3 rounded-xl border border-slate-800 flex items-center justify-between transition text-sm font-semibold cursor-pointer">
+                <span><i class="fa-solid fa-plus-circle mr-2 text-emerald-400"></i>新規ルーム作成</span>
+                <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
+            </button>
+        </div>
+
+        <div id="sidebar-error-notice-container" class="hidden pt-2">
+            <div class="text-xs font-semibold text-amber-400 uppercase tracking-wider px-1 mb-2 flex items-center gap-1.5">
+                <span id="sidebar-notice-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span> 警告ログ
+            </div>
+            <button type="button" onclick="reopenCriticalErrorModal()" class="w-full text-left bg-slate-900 hover:bg-slate-800 text-slate-200 p-3 rounded-xl border border-slate-700 flex items-center justify-between transition text-xs font-semibold shadow-md cursor-pointer">
+                <span class="truncate">⚠️ システムログ詳細を表示</span>
+                <i class="fa-solid fa-triangle-exclamation text-amber-400"></i>
+            </button>
+        </div>
+
+        <div class="pt-2">
+            <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider px-1 mb-2">アクセス履歴</div>
+            <div id="sidebar-history-list" class="space-y-1.5"></div>
+        </div>
+    </div>
+</aside>
+
+<!-- メインコンテナ -->
+<main class="flex-1 flex flex-col max-w-5xl mx-auto w-full overflow-hidden h-[calc(100dvh-60px)]">
+
+    <!-- ホーム画面 -->
+    <div id="home-view" class="w-full flex-1 flex flex-col items-center justify-center p-4 sm:p-6 space-y-6 overflow-y-auto">
+        <div class="text-center space-y-2.5">
+            <div class="inline-flex items-center justify-center w-16 h-16 bg-indigo-500/10 text-indigo-400 rounded-2xl mb-1 text-2xl border border-indigo-500/20 shadow-inner">
+                <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400 bg-clip-text text-transparent">次世代リアルタイムチャット</h1>
+            <p class="text-slate-400 text-xs sm:text-sm max-w-md mx-auto">
+                最大1024Bit多段暗号化・通話・配信・QRコード・承認制ルーム対応。URL共有だけで即接続。
+            </p>
+        </div>
+
+        <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 sm:p-8 w-full max-w-lg shadow-2xl space-y-5">
+            <div>
+                <label class="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">新規ルーム名</label>
+                <input type="text" id="home-room-title-input" onkeydown="if(event.key==='Enter') createNewRoom()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500 text-white placeholder-slate-600" placeholder="チャット名を入力（例：作戦会議室）">
+            </div>
+
+            <button type="button" onclick="createNewRoom()" class="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold py-3.5 rounded-xl shadow-lg transition duration-200 flex items-center justify-center space-x-2 text-base cursor-pointer">
+                <i class="fa-solid fa-plus-circle text-lg"></i>
+                <span>ルーム作成</span>
+            </button>
+
+            <div class="relative flex py-1 items-center">
+                <div class="flex-grow border-t border-slate-800"></div>
+                <span class="flex-shrink mx-4 text-slate-500 text-xs">または既存のルームに参加</span>
+                <div class="flex-grow border-t border-slate-800"></div>
+            </div>
+
+            <div class="flex space-x-2">
+                <input type="text" id="join-room-id-input" onkeydown="if(event.key==='Enter') joinRoomFromInput()" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500 font-mono text-white placeholder-slate-600" placeholder="ルームIDまたはURL">
+                <button type="button" onclick="joinRoomFromInput()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-5 py-3 rounded-xl text-sm transition border border-indigo-500 cursor-pointer">
+                    参加
+                </button>
+            </div>
+            <button type="button" onclick="openQrReaderModal()" class="w-full bg-slate-800/70 hover:bg-slate-800 text-indigo-300 font-semibold py-3 rounded-xl text-xs transition border border-slate-700 flex items-center justify-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-qrcode"></i>
+                <span>QRコードリーダーで参加</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ブロック / 承認待機画面 -->
+    <div id="block-view" class="w-full flex-1 flex flex-col items-center justify-center p-6 hidden">
+        <div class="bg-[#111827] border border-red-500/30 rounded-2xl p-8 max-w-md w-full text-center space-y-4 shadow-2xl">
+            <div id="block-icon-box" class="w-16 h-16 bg-red-500/10 text-red-400 rounded-2xl mx-auto flex items-center justify-center text-2xl border border-red-500/20">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h2 id="block-title-text" class="text-xl font-bold text-white">アクセスできません</h2>
+            <p id="block-reason-text" class="text-xs text-slate-400 leading-relaxed">このルームは閉鎖されたか、アクセス権限がありません。</p>
+            <div id="approval-request-box" class="hidden space-y-2 pt-2">
+                <button type="button" id="btn-send-approval-request" onclick="sendAccessApprovalRequest()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl text-xs transition shadow-lg cursor-pointer">
+                    🔔 オーナーにアクセス許可申請を送る
+                </button>
+                <p id="approval-status-msg" class="text-[11px] text-amber-300 hidden">申請を送信しました。オーナーが許可すると自動で入室します...</p>
+            </div>
+            <div class="flex space-x-2 pt-2">
+                <button type="button" onclick="goToHome()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold py-3 rounded-xl text-xs transition border border-slate-700 cursor-pointer">
+                    ホームへ戻る
+                </button>
+                <button type="button" onclick="removeCurrentRoomFromHistoryAndGoHome()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-red-400 font-semibold py-3 rounded-xl text-xs transition border border-slate-700 cursor-pointer">
+                    履歴から削除
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- チャットメイン画面 -->
+    <div id="chat-view" class="w-full flex-1 flex flex-col h-full hidden overflow-hidden">
+        <!-- サブツールバー -->
+        <div class="bg-[#111827] border-b border-slate-800 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between text-sm gap-2 flex-shrink-0 shadow z-20">
+            <div class="flex items-center space-x-1.5 sm:space-x-2">
+                <button type="button" onclick="goToHome()" class="text-slate-400 hover:text-white transition flex items-center space-x-1 bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-800 text-xs cursor-pointer">
+                    <i class="fa-solid fa-arrow-left"></i>
+                    <span>ホーム</span>
+                </button>
+                <button type="button" onclick="openQrModal()" class="text-slate-300 hover:text-white transition flex items-center space-x-1 bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-800 text-xs cursor-pointer" title="QRコードを表示">
+                    <i class="fa-solid fa-qrcode text-indigo-400"></i>
+                    <span class="hidden sm:inline">QR</span>
+                </button>
+                <button type="button" onclick="copyShareUrl()" class="bg-slate-900 hover:bg-slate-800 text-slate-200 px-2.5 py-1.5 rounded-lg text-xs border border-slate-800 transition flex items-center space-x-1 cursor-pointer">
+                    <i class="fa-solid fa-link text-indigo-400"></i>
+                    <span>共有URL</span>
+                </button>
+            </div>
+            <div class="flex items-center space-x-2">
+                <span id="crypto-status-pill" class="px-2.5 py-1 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-[11px] font-mono text-cyan-300">
+                    NexusCrypt 256Bit
+                </span>
+                <button type="button" id="btn-toggle-pin-filter" onclick="togglePinFilter()" class="bg-slate-900 hover:bg-slate-800 text-slate-300 px-2.5 py-1.5 rounded-lg text-xs border border-slate-800 transition flex items-center space-x-1 cursor-pointer" title="ピン止め表示切替">
+                    <i class="fa-solid fa-thumbtack text-amber-400"></i>
+                    <span class="hidden sm:inline" id="pin-filter-label">ピン</span>
+                </button>
+                <button type="button" id="btn-call-control" onclick="openMediaDeviceModal()" class="bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 px-3 py-1.5 rounded-lg border border-indigo-500/40 text-xs font-semibold transition flex items-center space-x-1.5 cursor-pointer">
+                    <i class="fa-solid fa-video"></i>
+                    <span>通話・配信開始</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- オーナー上部に固定バナー -->
+        <div id="pinned-announcement-bar" class="hidden bg-amber-950/70 border-b border-amber-500/40 px-4 py-2 flex items-center justify-between gap-3 text-xs flex-shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded font-bold flex-shrink-0">📢 固定</span>
+                <span id="pinned-announcement-text" class="text-amber-100 truncate font-medium"></span>
+            </div>
+            <button type="button" id="btn-unpin-announcement" onclick="clearPinnedAnnouncement()" class="hidden text-amber-300 hover:text-white px-2 py-0.5 rounded bg-amber-900/50 text-[11px] flex-shrink-0 cursor-pointer">
+                解除
+            </button>
+        </div>
+
+        <!-- 配信映像・通話エリア（最小化・サイズ変更・個別音消し・PiP・全画面対応） -->
+        <div id="streams-container" class="bg-black/80 border-b border-slate-800 px-3 py-2 flex flex-col gap-2 hidden flex-shrink-0">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
+                <div class="flex items-center gap-2 text-cyan-300 font-bold">
+                    <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+                    <span>📡 ライブ配信・通話ルーム</span>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" id="btn-toggle-mic" onclick="toggleLocalMicMute()" class="hidden px-2.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 font-semibold cursor-pointer">🎤 マイクON</button>
+                    <button type="button" id="btn-stop-stream" onclick="stopMediaStream()" class="hidden px-2.5 py-0.5 rounded bg-red-600/30 hover:bg-red-600/50 text-red-200 border border-red-500/40 font-semibold cursor-pointer">⏹ 配信終了</button>
+                    <span class="text-slate-600">|</span>
+                    <button type="button" onclick="setStreamViewSize('sm')" id="btn-stream-size-sm" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">小</button>
+                    <button type="button" onclick="setStreamViewSize('md')" id="btn-stream-size-md" class="px-2 py-0.5 rounded bg-cyan-600/30 text-cyan-200 border border-cyan-500/40 font-bold cursor-pointer">中</button>
+                    <button type="button" onclick="setStreamViewSize('lg')" id="btn-stream-size-lg" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">大</button>
+                    <button type="button" onclick="toggleMinimizeStreams()" id="btn-stream-minimize" class="px-2.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-semibold cursor-pointer">➖ 最小化</button>
+                </div>
+            </div>
+            <div id="streams-video-grid" class="flex flex-wrap gap-3 items-center justify-center w-full max-h-[52vh] overflow-y-auto"></div>
+        </div>
+
+        <!-- メッセージ一覧 -->
+        <div id="messages-container" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5"></div>
+
+        <!-- 入力エリア -->
+        <div class="p-3 bg-[#111827] border-t border-slate-800 flex flex-col space-y-2 flex-shrink-0 z-20 shadow-2xl">
+            <div id="typing-indicator-bar" class="text-[11px] text-indigo-400 h-4 px-1 truncate"></div>
+
+            <!-- 返信引用プレビューバー（複数返信対応） -->
+            <div id="reply-preview-bar" class="hidden items-center justify-between bg-slate-900/95 border-l-4 border-indigo-500 px-3 py-1.5 rounded-r-xl text-xs">
+                <div class="min-w-0 flex-1">
+                    <span id="reply-preview-label" class="text-indigo-400 font-bold">↩️ 返信先:</span>
+                    <span id="reply-preview-text" class="text-slate-300 truncate ml-1"></span>
+                </div>
+                <button type="button" onclick="clearReplyTarget()" class="text-slate-400 hover:text-white ml-2 p-1 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <!-- 編集モードバー -->
+            <div id="edit-mode-bar" class="hidden items-center justify-between bg-indigo-950/80 border-l-4 border-amber-400 px-3 py-1.5 rounded-r-xl text-xs">
+                <div class="text-amber-300 font-bold">
+                    <i class="fa-solid fa-pen mr-1"></i>メッセージを編集中（送信で上書き更新・日時/返信維持）
+                </div>
+                <button type="button" onclick="cancelEditMode()" class="text-slate-300 hover:text-white ml-2 px-2 py-0.5 rounded bg-slate-800 cursor-pointer">キャンセル</button>
+            </div>
+
+            <div class="flex items-center space-x-2 overflow-x-auto pb-0.5">
+                <button type="button" onclick="openStampsModal()" class="bg-slate-900 hover:bg-slate-800 text-slate-300 px-3 py-1.5 rounded-lg text-xs border border-slate-800 flex items-center space-x-1.5 whitespace-nowrap cursor-pointer">
+                    <i class="fa-solid fa-face-smile text-amber-400"></i>
+                    <span>スタンプ</span>
+                </button>
+                <label class="bg-slate-900 hover:bg-slate-800 text-slate-300 px-3 py-1.5 rounded-lg text-xs border border-slate-800 flex items-center space-x-1.5 cursor-pointer whitespace-nowrap">
+                    <i class="fa-solid fa-paperclip text-indigo-400"></i>
+                    <span>ファイル・画像添付</span>
+                    <input type="file" id="file-upload-input" onchange="handleFileUpload(event)" class="hidden">
+                </label>
+                <div id="attached-file-preview" class="hidden items-center space-x-2 bg-slate-900 px-2.5 py-1 rounded-lg text-xs text-indigo-300 border border-slate-700">
+                    <span id="attached-filename" class="truncate max-w-[140px]"></span>
+                    <button type="button" onclick="clearAttachedFile()" class="text-slate-400 hover:text-red-400 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-2 relative">
+                <textarea id="message-input" rows="1" onkeydown="handleMessageKeyDown(event)" oninput="handleTypingInput()" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500 text-white resize-none" placeholder="メッセージを入力... (**太字** |隠し| /斜体/ ~~打消~~ __下線__ @メンション)"></textarea>
+                <button type="button" id="btn-send-message" onclick="sendMessage()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-3 rounded-xl font-bold transition flex items-center justify-center shadow-lg cursor-pointer">
+                    <i class="fa-solid fa-paper-plane"></i>
+                </button>
+            </div>
+            <div class="flex items-center justify-between px-1 text-[11px] text-slate-500">
+                <span id="current-user-display">You: 読み込み中...</span>
+                <span id="key-guide-text">Enterで送信 / Shift+Enterで改行</span>
+            </div>
+        </div>
+    </div>
+
+</main>
+
+<!-- 設定選択モーダル -->
+<div id="settings-choice-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden" onclick="if(event.target===this) closeModal('settings-choice-modal')">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">設定の選択</h3>
+            <button type="button" onclick="closeModal('settings-choice-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div class="space-y-2.5">
+            <button type="button" onclick="openUserSettingsModal()" class="w-full text-left bg-slate-900 hover:bg-slate-800 p-4 rounded-xl border border-slate-800 flex items-center justify-between transition cursor-pointer">
+                <div>
+                    <div class="font-semibold text-sm text-white">👤 ユーザー設定</div>
+                    <div class="text-xs text-slate-400 mt-0.5">名前、トリップ、吹き出し色、通知、送信キー</div>
+                </div>
+                <i class="fa-solid fa-chevron-right text-slate-500"></i>
+            </button>
+            <button type="button" onclick="openRoomSettingsModal()" class="w-full text-left bg-slate-900 hover:bg-slate-800 p-4 rounded-xl border border-slate-800 flex items-center justify-between transition cursor-pointer">
+                <div>
+                    <div class="font-semibold text-sm text-white">🛡️ ルーム設定 <span class="text-[10px] bg-indigo-500/20 text-indigo-400 px-1.5 py-0.5 rounded ml-1">オーナー権限</span></div>
+                    <div class="text-xs text-slate-400 mt-0.5">タイトル、オーナーパス、暗号化強度、入室制限・承認管理</div>
+                </div>
+                <i class="fa-solid fa-chevron-right text-slate-500"></i>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ユーザー設定モーダル -->
+<div id="user-settings-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">ユーザー設定</h3>
+            <button type="button" onclick="closeModal('user-settings-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div class="space-y-4 text-sm">
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">あなたの名前</label>
+                <input type="text" id="settings-username-input" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">トリップキー (任意・本人証明ID生成)</label>
+                <input type="password" id="settings-trip-input" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-indigo-500" placeholder="パスワード等を入力">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">吹き出しカラー</label>
+                <div class="flex items-center space-x-3">
+                    <input type="color" id="settings-color-picker" oninput="document.getElementById('color-hex-display').textContent=this.value" class="w-12 h-10 bg-slate-900 border border-slate-700 rounded-xl cursor-pointer" value="#4f46e5">
+                    <span id="color-hex-display" class="text-xs font-mono text-slate-300">#4f46e5</span>
+                </div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-800 space-y-2">
+                <label class="flex items-center space-x-2 cursor-pointer">
+                    <input type="checkbox" id="settings-push-notification" class="rounded bg-slate-900 border-slate-700 text-indigo-600 focus:ring-indigo-500">
+                    <span class="text-xs text-slate-300">プッシュ通知を有効にする（@メンション時は常時通知）</span>
+                </label>
+            </div>
+
+            <div class="pt-2 border-t border-slate-800 space-y-2">
+                <label class="block text-xs font-semibold text-slate-300">操作設定（送信キー）</label>
+                <div class="space-y-2">
+                    <label class="flex items-center space-x-2 cursor-pointer">
+                        <input type="radio" name="send-mode" value="pc" id="send-mode-pc" class="text-indigo-600 bg-slate-900 border-slate-700">
+                        <span class="text-xs text-slate-300">Enterで送信、Shift+Enterで改行（PC向け）</span>
+                    </label>
+                    <label class="flex items-center space-x-2 cursor-pointer">
+                        <input type="radio" name="send-mode" value="mobile" id="send-mode-mobile" class="text-indigo-600 bg-slate-900 border-slate-700">
+                        <span class="text-xs text-slate-300">Enterで改行、送信はボタンのみ（スマホ向け）</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-800">
+            <button type="button" onclick="closeModal('user-settings-modal')" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">キャンセル</button>
+            <button type="button" onclick="saveUserSettings()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-xl text-xs font-semibold shadow cursor-pointer">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- オーナーパス認証モーダル（非所持者がルーム設定を開いた時用） -->
+<div id="owner-auth-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-sm p-6 space-y-4 shadow-2xl text-center">
+        <div class="w-12 h-12 bg-amber-500/10 text-amber-400 rounded-2xl flex items-center justify-center mx-auto text-xl border border-amber-500/20">
+            <i class="fa-solid fa-crown"></i>
+        </div>
+        <h3 class="font-bold text-base text-white">オーナー権限認証</h3>
+        <p class="text-xs text-slate-400">このルームの設定を変更するにはオーナーパスワードを入力してください。</p>
+        <input type="password" id="owner-auth-pass-input" onkeydown="if(event.key==='Enter') verifyOwnerPassAndOpenSettings()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-amber-500 text-center" placeholder="オーナーパスワード">
+        <div class="flex space-x-2 pt-2">
+            <button type="button" onclick="closeModal('owner-auth-modal')" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">キャンセル</button>
+            <button type="button" onclick="verifyOwnerPassAndOpenSettings()" class="flex-1 bg-amber-600 hover:bg-amber-500 text-white py-2.5 rounded-xl text-xs font-semibold shadow cursor-pointer">認証して開く</button>
+        </div>
+    </div>
+</div>
+
+<!-- ルーム設定モーダル -->
+<div id="room-settings-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">ルーム設定</h3>
+            <button type="button" onclick="closeModal('room-settings-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div class="space-y-4 text-sm">
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">ルームタイトル</label>
+                <input type="text" id="room-settings-title-input" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">オーナーパスワード (設定保護 & 暗号化鍵)</label>
+                <input type="password" id="room-settings-ownerpass-input" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" placeholder="未設定なら誰でも設定可能">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">暗号化強度 (NexusCrypt 多段AES-GCM)</label>
+                <select id="room-settings-crypto-bits" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+                    <option value="128">128Bit (高速標準)</option>
+                    <option value="256" selected>256Bit (推奨・高強度)</option>
+                    <option value="512">512Bit (2重独立鍵カスケード)</option>
+                    <option value="1024">1024Bit (4重独立鍵カスケード最高強度)</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">入室アクセス制限</label>
+                <select id="room-settings-access-limit" onchange="toggleAccessLimitSubFields()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+                    <option value="public">制限なし（URLを知っている全員）</option>
+                    <option value="password">入室パスワード制</option>
+                    <option value="approval">アクセス許可制（オーナー承認必須）</option>
+                </select>
+            </div>
+            <div id="room-entry-password-box" class="hidden">
+                <label class="block text-xs font-medium text-indigo-300 mb-1">入室用パスワード</label>
+                <input type="password" id="room-settings-entrypass-input" class="w-full bg-slate-900 border border-indigo-500/40 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500" placeholder="入室時に要求するパスワード">
+            </div>
+            <div id="room-approval-list-btn-box" class="hidden">
+                <button type="button" onclick="openWhitelistModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer">
+                    📋 アクセス許可リストを表示・管理
+                </button>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">カスタムスタンプ追加権限</label>
+                <select id="room-settings-stamp-limit" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+                    <option value="all">全員追加可能（ルーム内自動共有）</option>
+                    <option value="owner">オーナーパス所持者のみ</option>
+                </select>
+            </div>
+        </div>
+        <div class="flex justify-between items-center pt-3 border-t border-slate-800">
+            <button type="button" onclick="deleteCurrentRoom()" class="bg-red-500/20 hover:bg-red-500/30 text-red-400 px-3 py-2 rounded-xl text-xs font-semibold border border-red-500/30 cursor-pointer">ルームを閉鎖</button>
+            <div class="space-x-2">
+                <button type="button" onclick="closeModal('room-settings-modal')" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">キャンセル</button>
+                <button type="button" onclick="saveRoomSettings()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-xl text-xs font-semibold shadow cursor-pointer">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- アクセス許可リスト管理モーダル -->
+<div id="whitelist-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">📋 アクセス許可済みリスト</h3>
+            <button type="button" onclick="closeModal('whitelist-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div id="whitelist-items-container" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+    </div>
+</div>
+
+<!-- パスワード入力モーダル（入室認証用） -->
+<div id="room-password-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-sm p-6 space-y-4 shadow-2xl text-center">
+        <div class="w-12 h-12 bg-indigo-500/10 text-indigo-400 rounded-2xl flex items-center justify-center mx-auto text-xl border border-indigo-500/20">
+            <i class="fa-solid fa-lock"></i>
+        </div>
+        <h3 class="font-bold text-base text-white">パスワード保護ルーム</h3>
+        <p class="text-xs text-slate-400">このルームに入室して暗号を復号するにはパスワードが必要です。</p>
+        <input type="password" id="room-password-entry" onkeydown="if(event.key==='Enter') submitRoomPassword()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-center" placeholder="パスワードを入力">
+        <div class="flex space-x-2 pt-2">
+            <button type="button" onclick="closeModal('room-password-modal'); goToHome();" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">キャンセル</button>
+            <button type="button" onclick="submitRoomPassword()" class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white py-2.5 rounded-xl text-xs font-semibold shadow cursor-pointer">入室する</button>
+        </div>
+    </div>
+</div>
+
+<!-- 専用通知ポップアップ（パスワード間違い等用・alert不使用） -->
+<div id="auth-notice-popup" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-[9998] flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-700 rounded-2xl w-full max-w-xs p-6 space-y-4 shadow-2xl text-center">
+        <div class="w-12 h-12 bg-amber-500/15 text-amber-400 rounded-2xl flex items-center justify-center mx-auto text-xl border border-amber-500/30">
+            <i class="fa-solid fa-key"></i>
+        </div>
+        <h4 id="auth-notice-title" class="font-bold text-base text-white">認証エラー</h4>
+        <p id="auth-notice-desc" class="text-xs text-slate-300 leading-relaxed">パスワードが違います。</p>
+        <button type="button" onclick="closeModal('auth-notice-popup')" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 rounded-xl text-xs transition cursor-pointer">
+            OK
+        </button>
+    </div>
+</div>
+
+<!-- 参加者リストモーダル -->
+<div id="participants-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden" onclick="if(event.target===this) closeModal('participants-modal')">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl max-h-[85vh] flex flex-col">
+        <div class="flex items-start justify-between border-b border-slate-800 pb-3">
+            <div>
+                <h3 class="font-bold text-lg text-white">参加者一覧</h3>
+                <p class="text-xs text-slate-400 mt-0.5">オンライン中および過去に参加したユーザー（最終参加時間）</p>
+            </div>
+            <button type="button" onclick="closeModal('participants-modal')" class="text-slate-400 hover:text-white p-1 cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div id="participants-list-container" class="space-y-2 overflow-y-auto flex-1"></div>
+    </div>
+</div>
+
+<!-- メッセージ操作メニューモーダル（全9項目対応） -->
+<div id="message-action-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden" onclick="closeMessageActionModal(event)">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-xs p-4 space-y-2.5 shadow-2xl" onclick="event.stopPropagation()">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+            <h4 class="font-bold text-sm text-white">メッセージ操作</h4>
+            <button type="button" onclick="closeMessageActionModal()" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="space-y-1.5 text-xs">
+            <button type="button" onclick="actionCopy()" class="w-full bg-slate-900 hover:bg-slate-800 text-slate-200 py-2.5 px-3 rounded-xl border border-slate-800 transition text-center font-semibold cursor-pointer">📋 コピー</button>
+            <button type="button" onclick="actionReply(false)" class="w-full bg-slate-900 hover:bg-slate-800 text-cyan-300 py-2.5 px-3 rounded-xl border border-slate-800 transition text-center font-semibold cursor-pointer">↩️ 返信</button>
+            <button type="button" onclick="actionReply(true)" id="btn-action-multi-reply" class="w-full bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-200 py-2.5 px-3 rounded-xl border border-cyan-500/30 transition text-center font-semibold hidden cursor-pointer">➕ 複数返信に追加</button>
+            <button type="button" onclick="actionMention()" class="w-full bg-slate-900 hover:bg-slate-800 text-indigo-300 py-2.5 px-3 rounded-xl border border-slate-800 transition text-center font-semibold cursor-pointer">📣 メンション</button>
+            <button type="button" onclick="actionPinMessage()" id="btn-action-pin" class="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 py-2.5 px-3 rounded-xl border border-slate-800 transition text-center font-semibold cursor-pointer">📌 ピン止め</button>
+            <button type="button" onclick="actionPinTopAnnouncement()" id="btn-action-pin-top" class="w-full bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 py-2.5 px-3 rounded-xl border border-amber-500/30 transition text-center font-semibold hidden cursor-pointer">📢 上部に固定</button>
+            <button type="button" onclick="actionEdit()" id="btn-action-edit" class="w-full bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 py-2.5 px-3 rounded-xl border border-indigo-500/30 transition text-center font-semibold hidden cursor-pointer">✏️ 編集する</button>
+            <button type="button" onclick="actionDownloadFile()" id="btn-action-download" class="w-full bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 py-2.5 px-3 rounded-xl border border-emerald-500/30 transition text-center font-semibold hidden cursor-pointer">📥 ファイルをダウンロード</button>
+            <button type="button" onclick="actionMuteUser()" id="btn-action-mute" class="w-full bg-slate-900 hover:bg-slate-800 text-slate-300 py-2.5 px-3 rounded-xl border border-slate-800 transition text-center font-semibold cursor-pointer">🔇 ミュート</button>
+            <button type="button" onclick="actionDelete()" id="btn-action-delete" class="w-full bg-red-500/10 hover:bg-red-500/20 text-red-400 py-2.5 px-3 rounded-xl border border-red-500/20 transition text-center font-semibold cursor-pointer">🗑️ 削除</button>
+            <button type="button" onclick="actionBan()" id="btn-action-ban" class="w-full bg-red-500/15 hover:bg-red-500/25 text-red-400 py-2.5 px-3 rounded-xl border border-red-500/30 transition text-center font-semibold hidden cursor-pointer">🚫 BAN</button>
+        </div>
+    </div>
+</div>
+
+<!-- QRコード表示モーダル -->
+<div id="qr-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden" onclick="if(event.target===this) closeModal('qr-modal')">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-sm p-6 text-center space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">ルーム専用 QRコード</h3>
+            <button type="button" onclick="closeModal('qr-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div id="qrcode-container" class="bg-white p-4 rounded-xl inline-flex items-center justify-center mx-auto min-w-[200px] min-h-[200px]"></div>
+        <p class="text-xs text-slate-400">カメラまたはQRコードリーダーで読み取ると即参加できます。</p>
+    </div>
+</div>
+
+<!-- QRコードリーダーモーダル（カメラリアルタイム解析＋画像解析） -->
+<div id="qr-reader-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">QRコードリーダー</h3>
+            <button type="button" onclick="closeQrReaderModal()" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div class="relative w-full h-64 bg-black rounded-xl overflow-hidden flex items-center justify-center">
+            <video id="qr-video-element" class="w-full h-full object-cover" autoplay playsinline muted></video>
+            <canvas id="qr-scan-canvas" class="hidden"></canvas>
+            <div class="absolute inset-0 border-2 border-indigo-500/50 pointer-events-none flex items-center justify-center">
+                <div class="w-48 h-48 border-2 border-dashed border-cyan-400/90 rounded-xl"></div>
+            </div>
+        </div>
+        <p id="qr-scan-status" class="text-xs text-cyan-300 text-center">カメラを起動中... QRコードを枠内に映してください。</p>
+        <label class="block w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-center py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition">
+            <i class="fa-regular fa-image mr-1"></i>画像ファイルから読み込む
+            <input type="file" accept="image/*" class="hidden" onchange="handleQrImageUpload(event)">
+        </label>
+    </div>
+</div>
+
+<!-- 通話・配信デバイス選択モーダル -->
+<div id="media-device-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">通話・画面配信デバイス選択</h3>
+            <button type="button" onclick="closeModal('media-device-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div class="space-y-3 text-sm">
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">オーディオ（マイク音声）選択</label>
+                <select id="audio-device-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"></select>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-400 mb-1">ビデオ（画面共有 / カメラ）</label>
+                <select id="video-device-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
+                    <option value="screen">スクリーン（画面共有 / ウィンドウ）</option>
+                    <option value="front">カメラ (前面 / Webcam)</option>
+                    <option value="none">音声通話のみ（カメラなし）</option>
+                </select>
+            </div>
+        </div>
+        <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+            <button type="button" onclick="closeModal('media-device-modal')" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">キャンセル</button>
+            <button type="button" onclick="startMediaStream()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-xl text-xs font-semibold shadow cursor-pointer">配信開始</button>
+        </div>
+    </div>
+</div>
+
+<!-- スタンプモーダル -->
+<div id="stamps-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden" onclick="if(event.target===this) closeModal('stamps-modal')">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 class="font-bold text-base text-white">スタンプ一覧 & カスタム追加</h3>
+            <button type="button" onclick="closeModal('stamps-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+        <div class="space-y-4">
+            <div id="stamp-upload-section">
+                <label class="block text-xs font-medium text-slate-400 mb-2">カスタムスタンプを追加（自動軽量化＆ルーム全員と共有）</label>
+                <label class="w-full bg-slate-900 hover:bg-slate-800 border border-dashed border-slate-700 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition">
+                    <i class="fa-solid fa-cloud-arrow-up text-indigo-400 text-2xl mb-1"></i>
+                    <span class="text-xs text-slate-300 font-semibold">画像を選択してスタンプ登録</span>
+                    <input type="file" id="stamp-file-input" accept="image/*" onchange="handleAddCustomStamp(event)" class="hidden">
+                </label>
+            </div>
+            <div>
+                <div class="text-xs font-semibold text-slate-400 mb-2">利用可能なスタンプ（タップで即送信）</div>
+                <div id="stamps-grid" class="grid grid-cols-4 sm:grid-cols-6 gap-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- デバッグエラー通知バー -->
+<div id="debug-error-bar" class="fixed bottom-0 left-0 right-0 z-[999] bg-[#111827] border-t-2 border-amber-500 p-3 shadow-2xl hidden">
+    <div class="max-w-4xl mx-auto flex flex-col space-y-1.5">
+        <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2 text-amber-400 font-bold text-xs">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span id="debug-error-title">システムログ通知</span>
+            </div>
+            <button type="button" onclick="closeDebugErrorBar()" class="bg-amber-600 hover:bg-amber-500 text-white px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer">閉じる</button>
+        </div>
+        <div class="bg-black/80 border border-slate-800 rounded-xl px-3 py-1.5 font-mono text-[11px] text-slate-300 overflow-x-auto">
+            <span id="debug-error-code-text" class="text-amber-300"></span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // =========================================================================
+    // 1. グローバル状態管理
+    // =========================================================================
+    let currentUser = {
+        name: localStorage.getItem('nexus_username') || '名無し',
+        trip: localStorage.getItem('nexus_trip') || '',
+        color: localStorage.getItem('nexus_color') || '#4f46e5',
+        sendMode: localStorage.getItem('nexus_sendmode') || 'pc',
+        pushNotification: localStorage.getItem('nexus_push_notif') === 'true',
+        googleProfile: JSON.parse(localStorage.getItem('nexus_google_user') || 'null')
+    };
+
+    let currentRoomId = null;
+    let roomData = null;
+    let roomCryptoKey = null;
+    let attachedFile = null;
+    let selectedMessageId = null;
+    let activeContextMenuMsg = null;
+    let editingMessageId = null;
+    let replyTargets = []; // 複数返信対応 [{ id, sender, text }]
+    let pinnedMessageIds = new Set(JSON.parse(localStorage.getItem('nexus_pinned_msgs') || '[]'));
+    let mutedUsers = new Set(JSON.parse(localStorage.getItem('nexus_muted_users') || '[]'));
+    let showOnlyPinned = false;
+
+    let customStamps = JSON.parse(localStorage.getItem('nexus_custom_stamps') || '["👍", "❤", "🔥", "🎉", "🤣", "👀", "🚀", "✨"]');
+    let mqttClient = null;
+    let presenceHeartbeatTimer = null;
+    let onlineParticipants = new Map();
+    let participantHistory = {};
+    let remoteStreamsMap = new Map();
+
+    // 配信・音声ストリーミング制御
+    let activeMediaStream = null;
+    let streamBroadcastTimer = null;
+    let simulatedCallActive = false;
+    let isMicMuted = false;
+    let isCamOff = false;
+    let streamViewSize = 'md';
+    let isStreamsMinimized = false;
+    let mutedRemoteStreamUsers = new Set();
+    let audioCaptureCtx = null;
+    let audioCaptureProcessor = null;
+    let audioPlaybackCtx = null;
+    let audioNextPlayTime = 0;
+    let remotePipTargets = new Map();
+
+    let qrScannerStream = null;
+    let qrScannerRafId = null;
+    let lastSeverityError = null;
+    let ownerAuthenticatedRooms = new Set(JSON.parse(localStorage.getItem('nexus_owner_rooms') || '[]'));
+    let unlockedEntryRooms = new Set(JSON.parse(sessionStorage.getItem('nexus_unlocked_rooms') || '[]'));
+
+    const MQTT_BROKERS = [
+        { host: "broker.emqx.io", port: 8084, path: "/mqtt" },
+        { host: "broker.hivemq.com", port: 8884, path: "/mqtt" }
+    ];
+    let currentBrokerIndex = 0;
+
+    // =========================================================================
+    // 2. 初期化・グローバルエラーハンドラ
+    // =========================================================================
+    window.onload = function() {
+        window.onerror = function(msg, url, lineNo, columnNo, error) {
+            handleGlobalError(msg, lineNo, error);
+            return true;
+        };
+        updateUserDisplay();
+        renderSidebarHistory();
+        loadStampsGrid();
+        loadAudioDevices();
+        checkUrlRoute();
+        if (window.Notification && Notification.permission === "default") {
+            Notification.requestPermission().catch(() => {});
+        }
+    };
+
+    window.addEventListener('hashchange', () => checkUrlRoute());
+
+    function handleGlobalError(errorMsg, lineNo, errorObj) {
+        try {
+            const detail = `[Line:${lineNo || '?'}] ${errorObj && errorObj.message ? errorObj.message : errorMsg}`;
+            lastSeverityError = detail;
+            const menuDot = document.getElementById('sidebar-menu-badge-dot');
+            if (menuDot) {
+                menuDot.className = "absolute -top-1 -right-1 w-3 h-3 rounded-full bg-amber-400 ring-2 ring-[#0f172a]";
+                menuDot.classList.remove('hidden');
+            }
+            const noticeContainer = document.getElementById('sidebar-error-notice-container');
+            if (noticeContainer) noticeContainer.classList.remove('hidden');
+            document.getElementById('debug-error-code-text').textContent = detail;
+            document.getElementById('debug-error-bar').classList.remove('hidden');
+        } catch (e) {}
+    }
+
+    function closeDebugErrorBar() {
+        document.getElementById('debug-error-bar').classList.add('hidden');
+    }
+
+    function reopenCriticalErrorModal() {
+        if (lastSeverityError) {
+            document.getElementById('debug-error-code-text').textContent = lastSeverityError;
+            document.getElementById('debug-error-bar').classList.remove('hidden');
+        }
+        toggleSidebar();
+    }
+
+    function showAuthNoticePopup(title, desc) {
+        document.getElementById('auth-notice-title').textContent = title || 'お知らせ';
+        document.getElementById('auth-notice-desc').textContent = desc || '';
+        document.getElementById('auth-notice-popup').classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+    }
+
+    function toggleSidebar() {
+        document.getElementById('app-sidebar').classList.toggle('-translate-x-full');
+        document.getElementById('sidebar-backdrop').classList.toggle('hidden');
+    }
+
+    // =========================================================================
+    // 3. 多段カスケード AES-GCM 暗号化エンジン (128 / 256 / 512 / 1024Bit対応)
+    // =========================================================================
+    function bytesToBase64(bytes) {
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(binary);
+    }
+
+    function base64ToBytes(b64) {
+        const binary = atob(b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+    }
+
+    async function deriveSubKey(password, saltStr, bitLen) {
+        const enc = new TextEncoder();
+        const keyMaterial = await window.crypto.subtle.importKey(
+            "raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]
+        );
+        return window.crypto.subtle.deriveKey(
+            { name: "PBKDF2", salt: enc.encode(saltStr), iterations: 60000, hash: "SHA-256" },
+            keyMaterial,
+            { name: "AES-GCM", length: bitLen },
+            false,
+            ["encrypt", "decrypt"]
+        );
+    }
+
+    async function singleLayerEncryptBytes(dataBytes, password, saltStr, bitLen) {
+        const iv = window.crypto.getRandomValues(new Uint8Array(12));
+        const key = await deriveSubKey(password, saltStr, bitLen);
+        const cipherBuf = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, dataBytes);
+        const out = new Uint8Array(12 + cipherBuf.byteLength);
+        out.set(iv, 0);
+        out.set(new Uint8Array(cipherBuf), 12);
+        return out;
+    }
+
+    async function singleLayerDecryptBytes(combinedBytes, password, saltStr, bitLen) {
+        const iv = combinedBytes.slice(0, 12);
+        const cipher = combinedBytes.slice(12);
+        const key = await deriveSubKey(password, saltStr, bitLen);
+        const plainBuf = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipher);
+        return new Uint8Array(plainBuf);
+    }
+
+    async function encryptData(plainText, password, bits = 256) {
+        if (!password) return plainText;
+        const b = Number(bits) || 256;
+        let payload = new TextEncoder().encode(plainText);
+        if (b === 128) {
+            payload = await singleLayerEncryptBytes(payload, password, "nexus_salt_128_L1", 128);
+        } else if (b === 512) {
+            payload = await singleLayerEncryptBytes(payload, password, "nexus_salt_512_L1", 256);
+            payload = await singleLayerEncryptBytes(payload, password + ":L2", "nexus_salt_512_L2", 256);
+        } else if (b === 1024) {
+            for (let layer = 1; layer <= 4; layer++) {
+                payload = await singleLayerEncryptBytes(payload, `${password}:L${layer}`, `nexus_salt_1024_L${layer}`, 256);
+            }
+        } else {
+            payload = await singleLayerEncryptBytes(payload, password, "nexus_salt_256_L1", 256);
+        }
+        return `NC${b}:` + bytesToBase64(payload);
+    }
+
+    async function decryptData(cipherStr, password, fallbackBits = 256) {
+        if (!password || !cipherStr) return cipherStr;
+        try {
+            let bits = Number(fallbackBits) || 256;
+            let rawB64 = cipherStr;
+            const prefixMatch = cipherStr.match(/^NC(128|256|512|1024):(.*)$/);
+            if (prefixMatch) {
+                bits = Number(prefixMatch[1]);
+                rawB64 = prefixMatch[2];
+            }
+            let payload = base64ToBytes(rawB64);
+            if (bits === 128) {
+                payload = await singleLayerDecryptBytes(payload, password, "nexus_salt_128_L1", 128);
+            } else if (bits === 512) {
+                payload = await singleLayerDecryptBytes(payload, password + ":L2", "nexus_salt_512_L2", 256);
+                payload = await singleLayerDecryptBytes(payload, password, "nexus_salt_512_L1", 256);
+            } else if (bits === 1024) {
+                for (let layer = 4; layer >= 1; layer--) {
+                    payload = await singleLayerDecryptBytes(payload, `${password}:L${layer}`, `nexus_salt_1024_L${layer}`, 256);
+                }
+            } else {
+                payload = await singleLayerDecryptBytes(payload, password, "nexus_salt_256_L1", 256);
+            }
+            return new TextDecoder().decode(payload);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // =========================================================================
+    // 4. テキスト整形・画像圧縮・ストレージ安全保存
+    // =========================================================================
+    function hashCode(str) {
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) {
+            hash = ((hash << 5) - hash) + str.charCodeAt(i);
+            hash |= 0;
+        }
+        return Math.abs(hash).toString(36).substring(0, 4).toUpperCase();
+    }
+
+    function getFormattedNameAndTrip(name, trip) {
+        if (!trip) return name;
+        return `${name}#${hashCode(trip)}`;
+    }
+
+    function escapeHtml(text) {
+        if (!text || typeof text !== 'string') return '';
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function parseRichText(text) {
+        if (!text) return '';
+        let parsed = escapeHtml(text);
+        parsed = parsed.replace(/(@[^\s<]+)/g, '<span class="mention-tag">$1</span>');
+        parsed = parsed.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer" class="underline text-cyan-300 hover:text-cyan-100">$1</a>');
+        parsed = parsed.replace(/\*\*(.*?)\*\*/g, '<strong class="font-bold">$1</strong>')
+                      .replace(/\|(.*?)\|/g, '<span class="spoiler" onclick="this.classList.toggle(\'revealed\')">$1</span>')
+                      .replace(/\/(.*?)\//g, '<em class="italic">$1</em>')
+                      .replace(/~~(.*?)~~/g, '<del>$1</del>')
+                      .replace(/__(.*?)__/g, '<u class="underline">$1</u>');
+        return parsed;
+    }
+
+    function compressImageDataUrl(dataUrl, maxDim = 720, quality = 0.78) {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                let w = img.width;
+                let h = img.height;
+                if (w > maxDim || h > maxDim) {
+                    if (w > h) {
+                        h = Math.round((h * maxDim) / w);
+                        w = maxDim;
+                    } else {
+                        w = Math.round((w * maxDim) / h);
+                        h = maxDim;
+                    }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.onerror = () => resolve(dataUrl);
+            img.src = dataUrl;
+        });
+    }
+
+    function safeSaveRoomMessages(roomId, msgsArray) {
+        const key = `nexus_msgs_${roomId}`;
+        let list = [...msgsArray];
+        while (list.length > 0) {
+            try {
+                localStorage.setItem(key, JSON.stringify(list));
+                return;
+            } catch (e) {
+                list.shift();
+            }
+        }
+    }
+
+    // =========================================================================
+    // 5. ルーム作成・参加・オーナー権限管理
+    // =========================================================================
+    function isCurrentUserRoomOwner() {
+        if (!currentRoomId || !roomData) return false;
+        if (ownerAuthenticatedRooms.has(currentRoomId)) return true;
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+        if (!roomData.ownerPass && roomData.owner === myFull) return true;
+        return false;
+    }
+
+    function saveOwnerRoomAuth(roomId) {
+        ownerAuthenticatedRooms.add(roomId);
+        localStorage.setItem('nexus_owner_rooms', JSON.stringify([...ownerAuthenticatedRooms]));
+    }
+
+    function checkUrlRoute() {
+        const hash = window.location.hash.substring(1);
+        if (hash) {
+            joinRoom(hash);
+        } else {
+            goToHome();
+        }
+    }
+
+    function goToHome() {
+        if (window.location.hash) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        currentRoomId = null;
+        roomCryptoKey = null;
+        stopMediaStream();
+        disconnectRealtime();
+        document.getElementById('home-view').classList.remove('hidden');
+        document.getElementById('chat-view').classList.add('hidden');
+        document.getElementById('block-view').classList.add('hidden');
+        document.getElementById('header-room-title').textContent = 'チャットルーム';
+        renderSidebarHistory();
+    }
+
+    function renderSidebarHistory() {
+        const historyList = document.getElementById('sidebar-history-list');
+        const history = JSON.parse(localStorage.getItem('nexus_history') || '[]');
+        if (history.length === 0) {
+            historyList.innerHTML = '<div class="text-xs text-slate-500 px-2">履歴はありません</div>';
+            return;
+        }
+        historyList.innerHTML = history.map(h => `
+            <button type="button" onclick="toggleSidebar(); window.location.hash='${h.id}';" class="w-full text-left bg-slate-900 hover:bg-slate-800 text-slate-300 px-3 py-2.5 rounded-xl border border-slate-800 flex items-center justify-between transition text-xs font-medium cursor-pointer">
+                <span class="truncate">${escapeHtml(h.title || h.id)}</span>
+                <span class="text-[10px] font-mono text-slate-500 ml-2">#${escapeHtml(h.id)}</span>
+            </button>
+        `).join('');
+    }
+
+    function addAccessHistory(roomId, title) {
+        let history = JSON.parse(localStorage.getItem('nexus_history') || '[]');
+        history = history.filter(h => h.id !== roomId);
+        history.unshift({ id: roomId, title: title || roomId });
+        localStorage.setItem('nexus_history', JSON.stringify(history.slice(0, 30)));
+        renderSidebarHistory();
+    }
+
+    function createNewRoom() {
+        const titleInput = document.getElementById('home-room-title-input').value.trim();
+        const roomId = Math.random().toString(36).substring(2, 9);
+        const title = titleInput || '無題のルーム';
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+
+        const initialRoom = {
+            title: title,
+            owner: myFull,
+            ownerPass: '',
+            entryPass: '',
+            cryptoBits: 256,
+            accessLimit: 'public',
+            stampLimit: 'all',
+            whitelist: [myFull],
+            bannedUsers: [],
+            pinnedAnnouncement: '',
+            closed: false
+        };
+        localStorage.setItem(`nexus_room_${roomId}`, JSON.stringify(initialRoom));
+        saveOwnerRoomAuth(roomId);
+        addAccessHistory(roomId, title);
+        window.location.hash = roomId;
+    }
+
+    function createNewRoomFromSidebar() {
+        document.getElementById('home-room-title-input').value = '新しいチャットルーム';
+        createNewRoom();
+    }
+
+    function joinRoomFromInput() {
+        let val = document.getElementById('join-room-id-input').value.trim();
+        if (!val) return;
+        if (val.includes('#')) val = val.split('#').pop();
+        if (val.startsWith('http')) {
+            try { val = new URL(val).hash.substring(1); } catch (e) {}
+        }
+        if (val) window.location.hash = val;
+    }
+
+    function joinRoom(roomId) {
+        currentRoomId = roomId;
+        const roomRaw = localStorage.getItem(`nexus_room_${roomId}`);
+        if (!roomRaw) {
+            roomData = {
+                title: `ルーム #${roomId}`,
+                owner: '',
+                ownerPass: '',
+                entryPass: '',
+                cryptoBits: 256,
+                accessLimit: 'public',
+                stampLimit: 'all',
+                whitelist: [],
+                bannedUsers: [],
+                pinnedAnnouncement: '',
+                closed: false
+            };
+            localStorage.setItem(`nexus_room_${roomId}`, JSON.stringify(roomData));
+        } else {
+            roomData = JSON.parse(roomRaw);
+        }
+
+        participantHistory = JSON.parse(localStorage.getItem(`nexus_part_hist_${roomId}`) || '{}');
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+
+        if (roomData.closed || (roomData.bannedUsers && roomData.bannedUsers.includes(myFull))) {
+            showBlockScreen('アクセスできません', 'このルームは閉鎖されたか、あなたはBANされています。', false);
+            return;
+        }
+
+        if (roomData.accessLimit === 'approval' && !isCurrentUserRoomOwner()) {
+            const allowed = Array.isArray(roomData.whitelist) && roomData.whitelist.includes(myFull);
+            if (!allowed) {
+                initRealtime(roomId, true);
+                showBlockScreen('アクセス許可が必要です', 'このルームはオーナーの承認制です。下のボタンから許可申請を送ってください。', true);
+                return;
+            }
+        }
+
+        if (roomData.accessLimit === 'password' && roomData.entryPass && !isCurrentUserRoomOwner() && !unlockedEntryRooms.has(roomId)) {
+            document.getElementById('room-password-modal').classList.remove('hidden');
+            return;
+        }
+
+        enterRoomSuccess(roomId);
+    }
+
+    function showBlockScreen(title, reason, allowRequest) {
+        document.getElementById('home-view').classList.add('hidden');
+        document.getElementById('chat-view').classList.add('hidden');
+        document.getElementById('block-view').classList.remove('hidden');
+        document.getElementById('block-title-text').textContent = title;
+        document.getElementById('block-reason-text').textContent = reason;
+        const reqBox = document.getElementById('approval-request-box');
+        if (allowRequest) {
+            reqBox.classList.remove('hidden');
+            document.getElementById('approval-status-msg').classList.add('hidden');
+        } else {
+            reqBox.classList.add('hidden');
+        }
+    }
+
+    function sendAccessApprovalRequest() {
+        if (!currentRoomId) return;
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+        if (mqttClient && mqttClient.isConnected()) {
+            const msg = new Paho.MQTT.Message(JSON.stringify({
+                type: 'access_request',
+                user: myFull,
+                ts: Date.now()
+            }));
+            msg.destinationName = `nexuschat/${currentRoomId}/control`;
+            mqttClient.send(msg);
+        }
+        document.getElementById('approval-status-msg').classList.remove('hidden');
+    }
+
+    function submitRoomPassword() {
+        const pass = document.getElementById('room-password-entry').value;
+        if (pass && roomData && roomData.entryPass === pass) {
+            unlockedEntryRooms.add(currentRoomId);
+            sessionStorage.setItem('nexus_unlocked_rooms', JSON.stringify([...unlockedEntryRooms]));
+            closeModal('room-password-modal');
+            document.getElementById('room-password-entry').value = '';
+            enterRoomSuccess(currentRoomId);
+        } else {
+            showAuthNoticePopup('🔒 パスワードが違います', '正しい入室パスワードを入力してください。');
+        }
+    }
+
+    function enterRoomSuccess(roomId) {
+        roomCryptoKey = roomData.ownerPass || roomData.entryPass || null;
+        document.getElementById('home-view').classList.add('hidden');
+        document.getElementById('block-view').classList.add('hidden');
+        document.getElementById('chat-view').classList.remove('hidden');
+        document.getElementById('header-room-title').textContent = `${roomData.title} (#${roomId})`;
+        document.getElementById('crypto-status-pill').textContent = `NexusCrypt ${roomData.cryptoBits || 256}Bit`;
+
+        updatePinnedAnnouncementUI();
+        recordParticipantPresence(getFormattedNameAndTrip(currentUser.name, currentUser.trip), currentUser.color, true);
+        addAccessHistory(roomId, roomData.title);
+        loadMessages();
+        initRealtime(roomId, false);
+    }
+
+    // =========================================================================
+    // 6. MQTT リアルタイム通信（メッセージ・設定・参加者・配信映像・音声）
+    // =========================================================================
+    function updateMqttStatusUI(connected, label) {
+        const dot = document.getElementById('mqtt-status-dot');
+        const txt = document.getElementById('mqtt-status-text');
+        if (!dot || !txt) return;
+        dot.className = connected ? 'w-2 h-2 rounded-full bg-emerald-400' : 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        txt.textContent = label;
+    }
+
+    function disconnectRealtime() {
+        if (presenceHeartbeatTimer) {
+            clearInterval(presenceHeartbeatTimer);
+            presenceHeartbeatTimer = null;
+        }
+        stopAudioStreamingPipeline();
+        try {
+            if (mqttClient && mqttClient.isConnected()) {
+                mqttClient.disconnect();
+            }
+        } catch (e) {}
+        mqttClient = null;
+        onlineParticipants.clear();
+        remoteStreamsMap.clear();
+        remotePipTargets.clear();
+        updateParticipantCountBadge();
+        updateMqttStatusUI(false, '未接続');
+    }
+
+    function initRealtime(roomId, standbyOnly = false) {
+        disconnectRealtime();
+        const broker = MQTT_BROKERS[currentBrokerIndex % MQTT_BROKERS.length];
+        const clientId = 'nexus_' + Math.random().toString(36).substring(2, 10);
+        updateMqttStatusUI(false, '接続中...');
+
+        try {
+            mqttClient = new Paho.MQTT.Client(broker.host, broker.port, broker.path, clientId);
+            mqttClient.onConnectionLost = () => {
+                updateMqttStatusUI(false, '再接続待機');
+                if (currentRoomId === roomId) {
+                    setTimeout(() => initRealtime(roomId, standbyOnly), 3000);
+                }
+            };
+            mqttClient.onMessageArrived = onMqttMessageArrived;
+            mqttClient.connect({
+                useSSL: true,
+                timeout: 8,
+                onSuccess: () => {
+                    updateMqttStatusUI(true, 'オンライン');
+                    mqttClient.subscribe(`nexuschat/${roomId}/msg`);
+                    mqttClient.subscribe(`nexuschat/${roomId}/presence`);
+                    mqttClient.subscribe(`nexuschat/${roomId}/control`);
+                    mqttClient.subscribe(`nexuschat/${roomId}/stream`);
+                    mqttClient.subscribe(`nexuschat/${roomId}/audio`);
+                    if (!standbyOnly) {
+                        broadcastPresence();
+                        broadcastRoomSettingsIfOwner();
+                        presenceHeartbeatTimer = setInterval(broadcastPresence, 6000);
+                    }
+                },
+                onFailure: () => {
+                    currentBrokerIndex++;
+                    updateMqttStatusUI(false, '予備鯖切替');
+                }
+            });
+        } catch (e) {
+            updateMqttStatusUI(false, 'オフライン');
+        }
+    }
+
+    function broadcastPresence() {
+        if (!mqttClient || !mqttClient.isConnected() || !currentRoomId) return;
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+        recordParticipantPresence(myFull, currentUser.color, true);
+        try {
+            const msg = new Paho.MQTT.Message(JSON.stringify({
+                user: myFull,
+                color: currentUser.color,
+                ts: Date.now()
+            }));
+            msg.destinationName = `nexuschat/${currentRoomId}/presence`;
+            mqttClient.send(msg);
+        } catch (e) {}
+    }
+
+    function recordParticipantPresence(userName, color, isOnline) {
+        if (!userName || !currentRoomId) return;
+        const nowStr = new Date().toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+        if (isOnline) {
+            onlineParticipants.set(userName, { name: userName, color: color || '#4f46e5', lastSeen: Date.now() });
+        }
+        participantHistory[userName] = {
+            name: userName,
+            color: color || participantHistory[userName]?.color || '#4f46e5',
+            lastTimeStr: nowStr,
+            lastTs: Date.now()
+        };
+        localStorage.setItem(`nexus_part_hist_${currentRoomId}`, JSON.stringify(participantHistory));
+        updateParticipantCountBadge();
+    }
+
+    function updateParticipantCountBadge() {
+        const now = Date.now();
+        for (const [k, v] of onlineParticipants.entries()) {
+            if (now - v.lastSeen > 18000) onlineParticipants.delete(k);
+        }
+        const badge = document.getElementById('participant-count-badge');
+        if (badge) badge.textContent = Math.max(1, onlineParticipants.size);
+    }
+
+    function broadcastRoomSettingsIfOwner() {
+        if (!isCurrentUserRoomOwner() || !mqttClient || !mqttClient.isConnected() || !currentRoomId) return;
+        try {
+            const msg = new Paho.MQTT.Message(JSON.stringify({
+                type: 'room_settings_sync',
+                roomData: roomData
+            }));
+            msg.destinationName = `nexuschat/${currentRoomId}/control`;
+            mqttClient.send(msg);
+        } catch (e) {}
+    }
+
+    async function onMqttMessageArrived(message) {
+        try {
+            const topic = message.destinationName || '';
+            const myName = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+
+            if (topic.endsWith('/presence')) {
+                const p = JSON.parse(message.payloadString);
+                if (p && p.user) {
+                    recordParticipantPresence(p.user, p.color, true);
+                    if (!document.getElementById('participants-modal').classList.contains('hidden')) {
+                        renderParticipantsList();
+                    }
+                }
+                return;
+            }
+
+            if (topic.endsWith('/control')) {
+                const ctrl = JSON.parse(message.payloadString);
+                if (!ctrl || !ctrl.type) return;
+
+                if (ctrl.type === 'room_settings_sync' && ctrl.roomData) {
+                    roomData = { ...roomData, ...ctrl.roomData };
+                    localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+                    roomCryptoKey = roomData.ownerPass || roomData.entryPass || null;
+                    document.getElementById('header-room-title').textContent = `${roomData.title} (#${currentRoomId})`;
+                    document.getElementById('crypto-status-pill').textContent = `NexusCrypt ${roomData.cryptoBits || 256}Bit`;
+                    updatePinnedAnnouncementUI();
+                    if (roomData.bannedUsers && roomData.bannedUsers.includes(myName)) {
+                        showBlockScreen('BANされました', 'オーナーによりこのルームからBANされました。', false);
+                    }
+                } else if (ctrl.type === 'access_request' && ctrl.user) {
+                    appendSystemApprovalMessage(ctrl.user);
+                } else if (ctrl.type === 'access_approved' && ctrl.user === myName) {
+                    if (!roomData.whitelist) roomData.whitelist = [];
+                    if (!roomData.whitelist.includes(myName)) roomData.whitelist.push(myName);
+                    localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+                    joinRoom(currentRoomId);
+                } else if (ctrl.type === 'stamp_sync' && ctrl.stamp) {
+                    if (!customStamps.includes(ctrl.stamp)) {
+                        customStamps.push(ctrl.stamp);
+                        localStorage.setItem('nexus_custom_stamps', JSON.stringify(customStamps));
+                        loadStampsGrid();
+                    }
+                } else if (ctrl.type === 'msg_edit' && ctrl.id) {
+                    applyEditedMessageLocally(ctrl.id, ctrl.newText, false);
+                } else if (ctrl.type === 'msg_delete' && ctrl.id) {
+                    deleteMessageLocally(ctrl.id, false);
+                } else if (ctrl.type === 'pin_announcement') {
+                    roomData.pinnedAnnouncement = ctrl.text || '';
+                    localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+                    updatePinnedAnnouncementUI();
+                }
+                return;
+            }
+
+            if (topic.endsWith('/stream')) {
+                const st = JSON.parse(message.payloadString);
+                if (!st || !st.user || st.user === myName) return;
+                if (st.active) {
+                    const prev = remoteStreamsMap.get(st.user);
+                    remoteStreamsMap.set(st.user, {
+                        user: st.user,
+                        mode: st.mode || 'voice',
+                        frame: st.frame || null,
+                        ts: Date.now()
+                    });
+                    if (!prev) {
+                        renderStreamsGrid();
+                    } else {
+                        updateRemoteStreamCardFrame(st.user, st.frame);
+                    }
+                } else {
+                    remoteStreamsMap.delete(st.user);
+                    remotePipTargets.delete(st.user);
+                    renderStreamsGrid();
+                }
+                return;
+            }
+
+            if (topic.endsWith('/audio')) {
+                const au = JSON.parse(message.payloadString);
+                if (!au || !au.user || au.user === myName || !au.pcm) return;
+                if (mutedRemoteStreamUsers.has(au.user)) return;
+                playIncomingPcmAudio(au.pcm, au.rate || 16000);
+                return;
+            }
+
+            let rawPayload = message.payloadString;
+            if (roomCryptoKey && rawPayload.startsWith('NC')) {
+                rawPayload = await decryptData(rawPayload, roomCryptoKey, roomData.cryptoBits || 256);
+            }
+            if (!rawPayload) return;
+            const payload = JSON.parse(rawPayload);
+            if (!payload || !payload.id) return;
+
+            recordParticipantPresence(payload.sender, payload.color, true);
+
+            let msgs = JSON.parse(localStorage.getItem(`nexus_msgs_${currentRoomId}`) || '[]');
+            const exists = msgs.some(m => {
+                const obj = typeof m === 'string' ? JSON.parse(m) : m;
+                return obj && obj.id === payload.id;
+            });
+            if (!exists) {
+                msgs.push(payload);
+                safeSaveRoomMessages(currentRoomId, msgs);
+                loadMessages();
+                checkPushNotification(payload);
+            }
+        } catch (e) {}
+    }
+
+    // =========================================================================
+    // 7. チャットメッセージ送受信・複数返信・日時維持編集・ピン止め・固定
+    // =========================================================================
+    async function loadMessages() {
+        const container = document.getElementById('messages-container');
+        if (!container || !currentRoomId) return;
+        const rawMsgs = JSON.parse(localStorage.getItem(`nexus_msgs_${currentRoomId}`) || '[]');
+
+        container.innerHTML = rawMsgs.length === 0
+            ? '<div class="text-center text-xs text-slate-500 py-8">まだメッセージはありません。最初のメッセージを送ってみよう！</div>'
+            : '';
+
+        for (const item of rawMsgs) {
+            let msgObj = item;
+            if (typeof item === 'string') {
+                if (item.startsWith('NC') && roomCryptoKey) {
+                    const dec = await decryptData(item, roomCryptoKey, roomData.cryptoBits || 256);
+                    if (!dec) continue;
+                    msgObj = JSON.parse(dec);
+                } else {
+                    try { msgObj = JSON.parse(item); } catch (e) { continue; }
+                }
+            }
+            if (!msgObj) continue;
+            if (mutedUsers.has(msgObj.sender)) continue;
+            if (showOnlyPinned && !pinnedMessageIds.has(msgObj.id)) continue;
+            appendMessageElement(msgObj);
+        }
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function appendSystemApprovalMessage(applicantName) {
+        const container = document.getElementById('messages-container');
+        if (!container) return;
+        const div = document.createElement('div');
+        div.className = "bg-amber-950/60 border border-amber-500/40 rounded-2xl p-3.5 text-xs flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-amber-950/80 transition";
+        div.innerHTML = `
+            <div class="flex items-center gap-2 text-amber-200 font-semibold">
+                <i class="fa-solid fa-bell text-amber-400"></i>
+                <span>🔔 <strong>${escapeHtml(applicantName)}</strong> さんからアクセス許可申請が届きました</span>
+            </div>
+            <div class="flex items-center gap-2">
+                ${isCurrentUserRoomOwner() ? `
+                    <button type="button" onclick="approveApplicant('${escapeHtml(applicantName)}', this)" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">許可</button>
+                    <button type="button" onclick="rejectApplicant('${escapeHtml(applicantName)}', this)" class="bg-red-600/30 hover:bg-red-600/50 text-red-200 px-3 py-1.5 rounded-lg font-bold border border-red-500/40 cursor-pointer">却下</button>
+                ` : `<span class="text-[11px] text-slate-400">オーナー承認待ち</span>`}
+            </div>
+        `;
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function approveApplicant(userName, btnEl) {
+        if (!isCurrentUserRoomOwner()) {
+            showAuthNoticePopup('👑 オーナー専用操作', 'アクセス許可の承認はオーナーパス所持者のみ実行できます。');
+            return;
+        }
+        if (!roomData.whitelist) roomData.whitelist = [];
+        if (!roomData.whitelist.includes(userName)) roomData.whitelist.push(userName);
+        localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+        if (mqttClient && mqttClient.isConnected()) {
+            const msg = new Paho.MQTT.Message(JSON.stringify({ type: 'access_approved', user: userName }));
+            msg.destinationName = `nexuschat/${currentRoomId}/control`;
+            mqttClient.send(msg);
+        }
+        broadcastRoomSettingsIfOwner();
+        if (btnEl && btnEl.parentElement) {
+            btnEl.parentElement.innerHTML = '<span class="text-emerald-300 font-bold">✅ 許可しました</span>';
+        }
+    }
+
+    function rejectApplicant(userName, btnEl) {
+        if (!isCurrentUserRoomOwner()) return;
+        if (btnEl && btnEl.parentElement) {
+            btnEl.parentElement.innerHTML = '<span class="text-red-300 font-bold">❌ 却下しました</span>';
+        }
+    }
+
+    function appendMessageElement(msg) {
+        if (!msg || (!msg.text && !msg.file)) return;
+        const container = document.getElementById('messages-container');
+        const isPinned = pinnedMessageIds.has(msg.id);
+
+        const div = document.createElement('div');
+        div.className = `flex flex-col space-y-1 group ${isPinned ? 'bg-amber-500/5 border-l-2 border-amber-400 pl-2 py-1 rounded-r-xl' : ''}`;
+        div.onclick = () => openMessageActionModal(msg);
+        div.oncontextmenu = (e) => {
+            e.preventDefault();
+            openMessageActionModal(msg);
+        };
+
+        let replyQuoteHtml = '';
+        if (Array.isArray(msg.replies) && msg.replies.length > 0) {
+            replyQuoteHtml = `<div class="mb-1.5 space-y-1 border-l-2 border-white/40 pl-2 text-[11px] opacity-90">
+                ${msg.replies.map(r => `<div class="truncate">↩️ <strong>${escapeHtml(r.sender)}</strong>: ${escapeHtml(r.text || '[添付]')}</div>`).join('')}
+            </div>`;
+        }
+
+        let fileHtml = '';
+        if (msg.file) {
+            if (msg.file.data && msg.file.type && msg.file.type.startsWith('image/')) {
+                fileHtml = `<div class="mt-1.5"><img src="${msg.file.data}" class="max-w-xs rounded-xl border border-white/15 max-h-64 object-contain"></div>`;
+            } else if (msg.file.data) {
+                fileHtml = `<div class="mt-1.5"><a href="${msg.file.data}" download="${escapeHtml(msg.file.name)}" onclick="event.stopPropagation()" class="bg-black/30 px-3 py-2 rounded-xl text-xs flex items-center space-x-2 border border-white/15"><i class="fa-solid fa-file-arrow-down text-cyan-300"></i><span>${escapeHtml(msg.file.name)}</span></a></div>`;
+            } else {
+                fileHtml = `<div class="mt-1.5 bg-black/30 px-3 py-1.5 rounded-xl text-xs text-slate-300 border border-white/10">📎 ${escapeHtml(msg.file.name)} (大容量メタデータ)</div>`;
+            }
+        }
+
+        div.innerHTML = `
+            <div class="flex items-center space-x-2 text-xs px-1">
+                <span class="font-bold text-slate-300">${escapeHtml(msg.sender)}</span>
+                <span class="text-[10px] text-slate-500">${escapeHtml(msg.time || '')}</span>
+                ${msg.edited ? '<span class="text-[10px] text-amber-300/90">(編集済み)</span>' : ''}
+                ${isPinned ? '<span class="text-[10px] text-amber-400">📌 ピン止め中</span>' : ''}
+            </div>
+            <div class="flex items-start">
+                <div style="background-color: ${msg.color || '#4f46e5'};" class="text-white rounded-2xl px-4 py-2.5 shadow-md w-fit max-w-[88%] sm:max-w-lg cursor-pointer hover:brightness-110 transition">
+                    ${replyQuoteHtml}
+                    ${msg.text ? `<div class="message-body text-sm">${parseRichText(msg.text)}</div>` : ''}
+                    ${fileHtml}
+                </div>
+            </div>
+        `;
+        container.appendChild(div);
+    }
+
+    async function sendMessage() {
+        const input = document.getElementById('message-input');
+        const text = input.value.trim();
+
+        // 編集モード中なら元のメッセージの日時・返信・添付を維持したまま本文のみ上書き
+        if (editingMessageId) {
+            if (!text) return;
+            applyEditedMessageLocally(editingMessageId, text, true);
+            cancelEditMode();
+            input.value = '';
+            return;
+        }
+
+        if (!text && !attachedFile) return;
+
+        const nowFullDateTime = new Date().toLocaleString('ja-JP', {
+            month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+        });
+
+        const msgObj = {
+            id: Math.random().toString(36).substring(2, 10),
+            sender: getFormattedNameAndTrip(currentUser.name, currentUser.trip),
+            color: currentUser.color,
+            text: text,
+            replies: replyTargets.length > 0 ? [...replyTargets] : [],
+            file: attachedFile,
+            time: nowFullDateTime,
+            edited: false
+        };
+
+        await saveAndBroadcastMessage(msgObj);
+        input.value = '';
+        input.style.height = 'auto';
+        clearAttachedFile();
+        clearReplyTarget();
+    }
+
+    async function saveAndBroadcastMessage(msgObj) {
+        let msgs = JSON.parse(localStorage.getItem(`nexus_msgs_${currentRoomId}`) || '[]');
+        // 大容量ファイルは過去履歴を消さないよう軽量メタ情報化して保存
+        const storedCopy = { ...msgObj };
+        if (storedCopy.file && storedCopy.file.data && storedCopy.file.data.length > 350000) {
+            storedCopy.file = { name: storedCopy.file.name, type: storedCopy.file.type, data: null };
+        }
+        msgs.push(storedCopy);
+        safeSaveRoomMessages(currentRoomId, msgs);
+
+        if (mqttClient && mqttClient.isConnected()) {
+            try {
+                let wirePayload = JSON.stringify(msgObj);
+                if (roomCryptoKey) {
+                    wirePayload = await encryptData(wirePayload, roomCryptoKey, roomData.cryptoBits || 256);
+                }
+                const message = new Paho.MQTT.Message(wirePayload);
+                message.destinationName = `nexuschat/${currentRoomId}/msg`;
+                mqttClient.send(message);
+            } catch (e) {}
+        }
+        loadMessages();
+    }
+
+    function applyEditedMessageLocally(msgId, newText, broadcast = false) {
+        if (!currentRoomId) return;
+        let msgs = JSON.parse(localStorage.getItem(`nexus_msgs_${currentRoomId}`) || '[]');
+        msgs = msgs.map(item => {
+            const obj = typeof item === 'string' ? JSON.parse(item) : item;
+            if (obj && obj.id === msgId) {
+                obj.text = newText;
+                obj.edited = true;
+            }
+            return obj;
+        });
+        safeSaveRoomMessages(currentRoomId, msgs);
+        loadMessages();
+
+        if (broadcast && mqttClient && mqttClient.isConnected()) {
+            try {
+                const ctrlMsg = new Paho.MQTT.Message(JSON.stringify({
+                    type: 'msg_edit',
+                    id: msgId,
+                    newText: newText
+                }));
+                ctrlMsg.destinationName = `nexuschat/${currentRoomId}/control`;
+                mqttClient.send(ctrlMsg);
+            } catch (e) {}
+        }
+    }
+
+    function deleteMessageLocally(msgId, broadcast = false) {
+        if (!currentRoomId) return;
+        let msgs = JSON.parse(localStorage.getItem(`nexus_msgs_${currentRoomId}`) || '[]');
+        msgs = msgs.filter(item => {
+            const obj = typeof item === 'string' ? JSON.parse(item) : item;
+            return obj && obj.id !== msgId;
+        });
+        safeSaveRoomMessages(currentRoomId, msgs);
+        loadMessages();
+
+        if (broadcast && mqttClient && mqttClient.isConnected()) {
+            try {
+                const ctrlMsg = new Paho.MQTT.Message(JSON.stringify({
+                    type: 'msg_delete',
+                    id: msgId
+                }));
+                ctrlMsg.destinationName = `nexuschat/${currentRoomId}/control`;
+                mqttClient.send(ctrlMsg);
+            } catch (e) {}
+        }
+    }
+
+    // =========================================================================
+    // 8. メッセージ操作メニュー（コピー・返信・複数返信・メンション・ピン・固定・編集・ミュート・削除・BAN）
+    // =========================================================================
+    function openMessageActionModal(msg) {
+        selectedMessageId = msg.id;
+        activeContextMenuMsg = msg;
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+        const isOwner = isCurrentUserRoomOwner();
+        const isMyMsg = msg.sender === myFull;
+
+        // 複数返信ボタンは「既に1つ以上の返信を選択しているとき」に表示
+        const multiReplyBtn = document.getElementById('btn-action-multi-reply');
+        if (replyTargets.length >= 1) multiReplyBtn.classList.remove('hidden');
+        else multiReplyBtn.classList.add('hidden');
+
+        // 編集・削除は「自分」と「オーナーパス所持者」のみ
+        const editBtn = document.getElementById('btn-action-edit');
+        if ((isMyMsg || isOwner) && msg.text) editBtn.classList.remove('hidden');
+        else editBtn.classList.add('hidden');
+
+        const delBtn = document.getElementById('btn-action-delete');
+        delBtn.style.display = (isMyMsg || isOwner) ? 'block' : 'none';
+
+        // 上部に固定・BANはオーナーパス所持者のみ（かつ自分自身はBAN/ミュート不可）
+        const pinTopBtn = document.getElementById('btn-action-pin-top');
+        if (isOwner && msg.text) pinTopBtn.classList.remove('hidden');
+        else pinTopBtn.classList.add('hidden');
+
+        const banBtn = document.getElementById('btn-action-ban');
+        if (isOwner && !isMyMsg) banBtn.classList.remove('hidden');
+        else banBtn.classList.add('hidden');
+
+        const muteBtn = document.getElementById('btn-action-mute');
+        if (isMyMsg) muteBtn.classList.add('hidden');
+        else {
+            muteBtn.classList.remove('hidden');
+            muteBtn.textContent = mutedUsers.has(msg.sender) ? '🔊 ミュート解除' : '🔇 ミュート';
+        }
+
+        const pinBtn = document.getElementById('btn-action-pin');
+        pinBtn.textContent = pinnedMessageIds.has(msg.id) ? '📌 ピン止め解除' : '📌 ピン止め';
+
+        const dlBtn = document.getElementById('btn-action-download');
+        if (msg.file && msg.file.data) dlBtn.classList.remove('hidden');
+        else dlBtn.classList.add('hidden');
+
+        document.getElementById('message-action-modal').classList.remove('hidden');
+    }
+
+    function closeMessageActionModal(e) {
+        if (!e || e.target.id === 'message-action-modal') {
+            document.getElementById('message-action-modal').classList.add('hidden');
+        }
+    }
+
+    function actionCopy() {
+        if (activeContextMenuMsg && activeContextMenuMsg.text) {
+            const dummy = document.createElement('textarea');
+            document.body.appendChild(dummy);
+            dummy.value = activeContextMenuMsg.text;
+            dummy.select();
+            document.execCommand('copy');
+            document.body.removeChild(dummy);
+            showAuthNoticePopup('📋 コピー完了', 'メッセージをクリップボードにコピーしました。');
+        }
+        closeMessageActionModal();
+    }
+
+    function actionReply(appendMode = false) {
+        if (!activeContextMenuMsg) return;
+        const entry = {
+            id: activeContextMenuMsg.id,
+            sender: activeContextMenuMsg.sender,
+            text: activeContextMenuMsg.text || '[添付ファイル]'
+        };
+        if (appendMode) {
+            if (!replyTargets.some(r => r.id === entry.id)) {
+                replyTargets.push(entry);
+            }
+        } else {
+            replyTargets = [entry];
+        }
+        updateReplyPreviewUI();
+        closeMessageActionModal();
+        document.getElementById('message-input').focus();
+    }
+
+    function updateReplyPreviewUI() {
+        const bar = document.getElementById('reply-preview-bar');
+        const label = document.getElementById('reply-preview-label');
+        const txt = document.getElementById('reply-preview-text');
+        if (replyTargets.length === 0) {
+            bar.classList.add('hidden');
+            bar.classList.remove('flex');
+            return;
+        }
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
+        label.textContent = replyTargets.length > 1 ? `↩️ 複数返信 (${replyTargets.length}件):` : `↩️ ${replyTargets[0].sender} へ返信:`;
+        txt.textContent = replyTargets.map(r => `${r.sender}: ${r.text}`).join(' / ');
+    }
+
+    function clearReplyTarget() {
+        replyTargets = [];
+        updateReplyPreviewUI();
+    }
+
+    function actionMention() {
+        if (activeContextMenuMsg && activeContextMenuMsg.sender) {
+            const input = document.getElementById('message-input');
+            const mentionStr = `@${activeContextMenuMsg.sender} `;
+            input.value = mentionStr + input.value;
+            input.focus();
+        }
+        closeMessageActionModal();
+    }
+
+    function actionPinMessage() {
+        if (!activeContextMenuMsg) return;
+        if (pinnedMessageIds.has(activeContextMenuMsg.id)) {
+            pinnedMessageIds.delete(activeContextMenuMsg.id);
+        } else {
+            pinnedMessageIds.add(activeContextMenuMsg.id);
+        }
+        localStorage.setItem('nexus_pinned_msgs', JSON.stringify([...pinnedMessageIds]));
+        closeMessageActionModal();
+        loadMessages();
+    }
+
+    function togglePinFilter() {
+        showOnlyPinned = !showOnlyPinned;
+        const btn = document.getElementById('btn-toggle-pin-filter');
+        btn.className = showOnlyPinned
+            ? 'bg-amber-500/25 text-amber-200 px-2.5 py-1.5 rounded-lg text-xs border border-amber-500/40 transition flex items-center space-x-1 cursor-pointer font-bold'
+            : 'bg-slate-900 hover:bg-slate-800 text-slate-300 px-2.5 py-1.5 rounded-lg text-xs border border-slate-800 transition flex items-center space-x-1 cursor-pointer';
+        loadMessages();
+    }
+
+    function actionPinTopAnnouncement() {
+        if (!isCurrentUserRoomOwner() || !activeContextMenuMsg || !activeContextMenuMsg.text) return;
+        roomData.pinnedAnnouncement = `${activeContextMenuMsg.sender}: ${activeContextMenuMsg.text}`;
+        localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+        updatePinnedAnnouncementUI();
+        if (mqttClient && mqttClient.isConnected()) {
+            const msg = new Paho.MQTT.Message(JSON.stringify({
+                type: 'pin_announcement',
+                text: roomData.pinnedAnnouncement
+            }));
+            msg.destinationName = `nexuschat/${currentRoomId}/control`;
+            mqttClient.send(msg);
+        }
+        closeMessageActionModal();
+    }
+
+    function clearPinnedAnnouncement() {
+        if (!isCurrentUserRoomOwner()) return;
+        roomData.pinnedAnnouncement = '';
+        localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+        updatePinnedAnnouncementUI();
+        if (mqttClient && mqttClient.isConnected()) {
+            const msg = new Paho.MQTT.Message(JSON.stringify({ type: 'pin_announcement', text: '' }));
+            msg.destinationName = `nexuschat/${currentRoomId}/control`;
+            mqttClient.send(msg);
+        }
+    }
+
+    function updatePinnedAnnouncementUI() {
+        const bar = document.getElementById('pinned-announcement-bar');
+        const txt = document.getElementById('pinned-announcement-text');
+        const unpinBtn = document.getElementById('btn-unpin-announcement');
+        if (roomData && roomData.pinnedAnnouncement) {
+            bar.classList.remove('hidden');
+            txt.textContent = roomData.pinnedAnnouncement;
+            if (isCurrentUserRoomOwner()) unpinBtn.classList.remove('hidden');
+            else unpinBtn.classList.add('hidden');
+        } else {
+            bar.classList.add('hidden');
+        }
+    }
+
+    function actionEdit() {
+        if (!activeContextMenuMsg || !activeContextMenuMsg.text) return;
+        editingMessageId = activeContextMenuMsg.id;
+        const input = document.getElementById('message-input');
+        input.value = activeContextMenuMsg.text;
+        document.getElementById('edit-mode-bar').classList.remove('hidden');
+        document.getElementById('edit-mode-bar').classList.add('flex');
+        closeMessageActionModal();
+        input.focus();
+    }
+
+    function cancelEditMode() {
+        editingMessageId = null;
+        document.getElementById('edit-mode-bar').classList.add('hidden');
+        document.getElementById('edit-mode-bar').classList.remove('flex');
+        document.getElementById('message-input').value = '';
+    }
+
+    function actionDownloadFile() {
+        if (activeContextMenuMsg && activeContextMenuMsg.file && activeContextMenuMsg.file.data) {
+            const a = document.createElement('a');
+            a.href = activeContextMenuMsg.file.data;
+            a.download = activeContextMenuMsg.file.name || 'download';
+            a.click();
+        }
+        closeMessageActionModal();
+    }
+
+    function actionMuteUser() {
+        if (!activeContextMenuMsg) return;
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+        if (activeContextMenuMsg.sender === myFull) return;
+        if (mutedUsers.has(activeContextMenuMsg.sender)) {
+            mutedUsers.delete(activeContextMenuMsg.sender);
+        } else {
+            mutedUsers.add(activeContextMenuMsg.sender);
+        }
+        localStorage.setItem('nexus_muted_users', JSON.stringify([...mutedUsers]));
+        closeMessageActionModal();
+        loadMessages();
+    }
+
+    function actionDelete() {
+        if (!selectedMessageId) return;
+        deleteMessageLocally(selectedMessageId, true);
+        closeMessageActionModal();
+    }
+
+    function actionBan() {
+        closeMessageActionModal();
+        if (!isCurrentUserRoomOwner() || !activeContextMenuMsg || !roomData) return;
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+        if (activeContextMenuMsg.sender === myFull) return;
+        if (!roomData.bannedUsers) roomData.bannedUsers = [];
+        if (!roomData.bannedUsers.includes(activeContextMenuMsg.sender)) {
+            roomData.bannedUsers.push(activeContextMenuMsg.sender);
+        }
+        localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+        broadcastRoomSettingsIfOwner();
+        showAuthNoticePopup('🚫 BAN実行完了', `${activeContextMenuMsg.sender} をこのルームからBANしました。`);
+    }
+
+    // =========================================================================
+    // 9. 設定画面（ユーザー設定・オーナー認証・ルーム設定・参加者一覧）
+    // =========================================================================
+    function openSettingsChoiceModal() {
+        document.getElementById('settings-choice-modal').classList.remove('hidden');
+    }
+
+    function openUserSettingsModal() {
+        closeModal('settings-choice-modal');
+        document.getElementById('settings-username-input').value = currentUser.name;
+        document.getElementById('settings-trip-input').value = currentUser.trip;
+        document.getElementById('settings-color-picker').value = currentUser.color;
+        document.getElementById('color-hex-display').textContent = currentUser.color;
+        document.getElementById('settings-push-notification').checked = currentUser.pushNotification;
+        if (currentUser.sendMode === 'pc') document.getElementById('send-mode-pc').checked = true;
+        else document.getElementById('send-mode-mobile').checked = true;
+        document.getElementById('user-settings-modal').classList.remove('hidden');
+    }
+
+    function saveUserSettings() {
+        currentUser.name = document.getElementById('settings-username-input').value.trim() || '名無し';
+        currentUser.trip = document.getElementById('settings-trip-input').value.trim();
+        currentUser.color = document.getElementById('settings-color-picker').value;
+        currentUser.pushNotification = document.getElementById('settings-push-notification').checked;
+        currentUser.sendMode = document.querySelector('input[name="send-mode"]:checked').value;
+
+        localStorage.setItem('nexus_username', currentUser.name);
+        localStorage.setItem('nexus_trip', currentUser.trip);
+        localStorage.setItem('nexus_color', currentUser.color);
+        localStorage.setItem('nexus_push_notif', currentUser.pushNotification);
+        localStorage.setItem('nexus_sendmode', currentUser.sendMode);
+
+        updateUserDisplay();
+        if (currentRoomId) broadcastPresence();
+        closeModal('user-settings-modal');
+    }
+
+    function openRoomSettingsModal() {
+        closeModal('settings-choice-modal');
+        if (!currentRoomId || !roomData) {
+            showAuthNoticePopup('ルーム未参加', 'ルームに参加してからルーム設定を開いてください。');
+            return;
+        }
+        // オーナーパス設定済みで非所持者なら認証画面を表示
+        if (roomData.ownerPass && !isCurrentUserRoomOwner()) {
+            document.getElementById('owner-auth-pass-input').value = '';
+            document.getElementById('owner-auth-modal').classList.remove('hidden');
+            return;
+        }
+        populateAndShowRoomSettings();
+    }
+
+    function verifyOwnerPassAndOpenSettings() {
+        const inputPass = document.getElementById('owner-auth-pass-input').value;
+        if (roomData && roomData.ownerPass === inputPass) {
+            saveOwnerRoomAuth(currentRoomId);
+            closeModal('owner-auth-modal');
+            populateAndShowRoomSettings();
+        } else {
+            showAuthNoticePopup('🔒 オーナーパス不一致', 'オーナーパスワードが違います。');
+        }
+    }
+
+    function populateAndShowRoomSettings() {
+        document.getElementById('room-settings-title-input').value = roomData.title || '';
+        document.getElementById('room-settings-ownerpass-input').value = roomData.ownerPass || '';
+        document.getElementById('room-settings-crypto-bits').value = String(roomData.cryptoBits || 256);
+        document.getElementById('room-settings-access-limit').value = roomData.accessLimit || 'public';
+        document.getElementById('room-settings-entrypass-input').value = roomData.entryPass || '';
+        document.getElementById('room-settings-stamp-limit').value = roomData.stampLimit || 'all';
+        toggleAccessLimitSubFields();
+        document.getElementById('room-settings-modal').classList.remove('hidden');
+    }
+
+    function toggleAccessLimitSubFields() {
+        const mode = document.getElementById('room-settings-access-limit').value;
+        document.getElementById('room-entry-password-box').classList.toggle('hidden', mode !== 'password');
+        document.getElementById('room-approval-list-btn-box').classList.toggle('hidden', mode !== 'approval');
+    }
+
+    function openWhitelistModal() {
+        const box = document.getElementById('whitelist-items-container');
+        const list = Array.isArray(roomData?.whitelist) ? roomData.whitelist : [];
+        if (list.length === 0) {
+            box.innerHTML = '<div class="text-slate-400 text-center py-4">まだ許可済みユーザーはいません</div>';
+        } else {
+            box.innerHTML = list.map(u => `
+                <div class="bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between">
+                    <span class="text-slate-200 font-semibold">${escapeHtml(u)}</span>
+                    <button type="button" onclick="removeFromWhitelist('${escapeHtml(u)}')" class="text-red-400 hover:text-red-300 text-xs cursor-pointer">削除</button>
+                </div>
+            `).join('');
+        }
+        document.getElementById('whitelist-modal').classList.remove('hidden');
+    }
+
+    function removeFromWhitelist(userName) {
+        if (!roomData || !Array.isArray(roomData.whitelist)) return;
+        roomData.whitelist = roomData.whitelist.filter(u => u !== userName);
+        localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+        broadcastRoomSettingsIfOwner();
+        openWhitelistModal();
+    }
+
+    function saveRoomSettings() {
+        if (!currentRoomId || !roomData) return;
+        roomData.title = document.getElementById('room-settings-title-input').value.trim() || '無題のルーム';
+        roomData.ownerPass = document.getElementById('room-settings-ownerpass-input').value;
+        roomData.cryptoBits = Number(document.getElementById('room-settings-crypto-bits').value) || 256;
+        roomData.accessLimit = document.getElementById('room-settings-access-limit').value;
+        roomData.entryPass = document.getElementById('room-settings-entrypass-input').value;
+        roomData.stampLimit = document.getElementById('room-settings-stamp-limit').value;
+
+        saveOwnerRoomAuth(currentRoomId);
+        roomCryptoKey = roomData.ownerPass || roomData.entryPass || null;
+
+        localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+        document.getElementById('header-room-title').textContent = `${roomData.title} (#${currentRoomId})`;
+        document.getElementById('crypto-status-pill').textContent = `NexusCrypt ${roomData.cryptoBits}Bit`;
+        addAccessHistory(currentRoomId, roomData.title);
+        broadcastRoomSettingsIfOwner();
+        closeModal('room-settings-modal');
+    }
+
+    function deleteCurrentRoom() {
+        if (!currentRoomId || !roomData) return;
+        roomData.closed = true;
+        localStorage.setItem(`nexus_room_${currentRoomId}`, JSON.stringify(roomData));
+        broadcastRoomSettingsIfOwner();
+        closeModal('room-settings-modal');
+        goToHome();
+    }
+
+    function openParticipantsModal() {
+        document.getElementById('participants-modal').classList.remove('hidden');
+        renderParticipantsList();
+    }
+
+    function renderParticipantsList() {
+        const container = document.getElementById('participants-list-container');
+        const myFull = getFormattedNameAndTrip(currentUser.name, currentUser.trip);
+        recordParticipantPresence(myFull, currentUser.color, true);
+
+        const allNames = new Set([
+            ...onlineParticipants.keys(),
+            ...Object.keys(participantHistory)
+        ]);
+
+        const rows = [...allNames].map(name => {
+            const online = onlineParticipants.get(name);
+            const hist = participantHistory[name] || {};
+            const isOnline = online && (Date.now() - online.lastSeen <= 18000);
+            const color = (online && online.color) || hist.color || '#4f46e5';
+            const lastStr = isOnline ? '現在オンライン' : `最終参加: ${hist.lastTimeStr || '不明'}`;
+            return { name, isOnline, color, lastStr, isMe: name === myFull };
+        });
+
+        rows.sort((a, b) => (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0));
+
+        container.innerHTML = rows.map(u => `
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div style="background-color: ${u.color};" class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-white text-xs flex-shrink-0">
+                        ${escapeHtml(u.name.substring(0, 1))}
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-slate-200 truncate">${escapeHtml(u.name)}</span>
+                            ${u.isMe ? '<span class="bg-indigo-600/30 text-indigo-300 text-[10px] px-2 py-0.5 rounded font-semibold">あなた</span>' : ''}
+                        </div>
+                        <div class="text-[11px] ${u.isOnline ? 'text-emerald-400' : 'text-slate-400'} flex items-center gap-1.5 mt-0.5">
+                            <span class="w-1.5 h-1.5 rounded-full ${u.isOnline ? 'bg-emerald-400' : 'bg-slate-500'}"></span>
+                            <span>${escapeHtml(u.lastStr)}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    // =========================================================================
+    // 10. リアルタイム通話・配信（Web Audio API音声 + 映像フレーム + 音消し/PiP/全画面/最小化/サイズ変更）
+    // =========================================================================
+    async function loadAudioDevices() {
+        try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const audioSelect = document.getElementById('audio-device-select');
+            if (!audioSelect) return;
+            audioSelect.innerHTML = '';
+            devices.filter(d => d.kind === 'audioinput').forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.deviceId;
+                opt.textContent = d.label || `マイク (${audioSelect.length + 1})`;
+                audioSelect.appendChild(opt);
+            });
+            if (audioSelect.options.length === 0) {
+                audioSelect.innerHTML = '<option value="">デフォルトマイク</option>';
+            }
+        } catch (e) {}
+    }
+
+    function openMediaDeviceModal() {
+        loadAudioDevices();
+        document.getElementById('media-device-modal').classList.remove('hidden');
+    }
+
+    async function startMediaStream() {
+        closeModal('media-device-modal');
+        const videoType = document.getElementById('video-device-select').value;
+        const audioDeviceId = document.getElementById('audio-device-select').value;
+        const audioConstraints = audioDeviceId ? { deviceId: { exact: audioDeviceId } } : true;
+
+        try {
+            stopMediaStream();
+            if (videoType === 'screen') {
+                const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+                try {
+                    const micStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+                    micStream.getAudioTracks().forEach(t => screenStream.addTrack(t));
+                } catch (e) {}
+                activeMediaStream = screenStream;
+            } else if (videoType === 'front') {
+                activeMediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: audioConstraints });
+            } else {
+                activeMediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+            }
+
+            simulatedCallActive = true;
+            isMicMuted = false;
+            isCamOff = (videoType === 'none');
+            window._localStreamMode = videoType;
+
+            document.getElementById('btn-toggle-mic').classList.remove('hidden');
+            document.getElementById('btn-stop-stream').classList.remove('hidden');
+
+            if (videoType !== 'none' && activeMediaStream.getVideoTracks().length > 0) {
+                const localVideoEl = document.createElement('video');
+                localVideoEl.srcObject = activeMediaStream;
+                localVideoEl.autoplay = true;
+                localVideoEl.playsInline = true;
+                localVideoEl.muted = true;
+                window._localStreamVideoEl = localVideoEl;
+                activeMediaStream.getVideoTracks()[0].onended = () => stopMediaStream();
+            } else {
+                window._localStreamVideoEl = null;
+            }
+
+            renderStreamsGrid();
+            startAudioStreamingPipeline();
+
+            const captureCanvas = document.createElement('canvas');
+            const captureCtx = captureCanvas.getContext('2d');
+            const sendStreamFrame = () => {
+                if (!simulatedCallActive || !mqttClient || !mqttClient.isConnected() || !currentRoomId) return;
+                let frameB64 = null;
+                if (window._localStreamVideoEl && window._localStreamVideoEl.readyState >= 2 && !isCamOff) {
+                    const vw = window._localStreamVideoEl.videoWidth || 320;
+                    const vh = window._localStreamVideoEl.videoHeight || 180;
+                    const targetW = 360;
+                    const targetH = Math.max(120, Math.round((vh * targetW) / vw));
+                    captureCanvas.width = targetW;
+                    captureCanvas.height = targetH;
+                    captureCtx.drawImage(window._localStreamVideoEl, 0, 0, targetW, targetH);
+                    frameB64 = captureCanvas.toDataURL('image/jpeg', 0.55);
+                }
+                try {
+                    const msg = new Paho.MQTT.Message(JSON.stringify({
+                        active: true,
+                        user: getFormattedNameAndTrip(currentUser.name, currentUser.trip),
+                        mode: videoType,
+                        frame: frameB64
+                    }));
+                    msg.destinationName = `nexuschat/${currentRoomId}/stream`;
+                    mqttClient.send(msg);
+                } catch (e) {}
+            };
+
+            sendStreamFrame();
+            streamBroadcastTimer = setInterval(sendStreamFrame, 450);
+        } catch (e) {
+            showAuthNoticePopup('📡 配信開始エラー', 'カメラ・マイク・画面共有の許可が得られませんでした。');
+        }
+    }
+
+    function toggleLocalMicMute() {
+        isMicMuted = !isMicMuted;
+        if (activeMediaStream) {
+            activeMediaStream.getAudioTracks().forEach(t => { t.enabled = !isMicMuted; });
+        }
+        const btn = document.getElementById('btn-toggle-mic');
+        btn.textContent = isMicMuted ? '🔇 マイクOFF' : '🎤 マイクON';
+    }
+
+    function stopMediaStream() {
+        if (streamBroadcastTimer) {
+            clearInterval(streamBroadcastTimer);
+            streamBroadcastTimer = null;
+        }
+        stopAudioStreamingPipeline();
+        if (activeMediaStream) {
+            activeMediaStream.getTracks().forEach(t => t.stop());
+            activeMediaStream = null;
+        }
+        if (simulatedCallActive && mqttClient && mqttClient.isConnected() && currentRoomId) {
+            try {
+                const msg = new Paho.MQTT.Message(JSON.stringify({
+                    active: false,
+                    user: getFormattedNameAndTrip(currentUser.name, currentUser.trip)
+                }));
+                msg.destinationName = `nexuschat/${currentRoomId}/stream`;
+                mqttClient.send(msg);
+            } catch (e) {}
+        }
+        simulatedCallActive = false;
+        window._localStreamVideoEl = null;
+        const micBtn = document.getElementById('btn-toggle-mic');
+        const stopBtn = document.getElementById('btn-stop-stream');
+        if (micBtn) micBtn.classList.add('hidden');
+        if (stopBtn) stopBtn.classList.add('hidden');
+        renderStreamsGrid();
+    }
+
+    function startAudioStreamingPipeline() {
+        stopAudioStreamingPipeline();
+        if (!activeMediaStream || activeMediaStream.getAudioTracks().length === 0) return;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            audioCaptureCtx = new AudioCtx();
+            const source = audioCaptureCtx.createMediaStreamSource(activeMediaStream);
+            audioCaptureProcessor = audioCaptureCtx.createScriptProcessor(4096, 1, 1);
+            const targetRate = 16000;
+            const ratio = audioCaptureCtx.sampleRate / targetRate;
+
+            audioCaptureProcessor.onaudioprocess = function(e) {
+                if (!simulatedCallActive || isMicMuted || !mqttClient || !mqttClient.isConnected() || !currentRoomId) return;
+                const input = e.inputBuffer.getChannelData(0);
+                const outLen = Math.floor(input.length / ratio);
+                if (outLen <= 0) return;
+                const int16 = new Int16Array(outLen);
+                let energy = 0;
+                for (let i = 0; i < outLen; i++) {
+                    const sample = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)]));
+                    energy += Math.abs(sample);
+                    int16[i] = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
+                }
+                if (energy / outLen < 0.002) return;
+                const b64 = bytesToBase64(new Uint8Array(int16.buffer));
+                try {
+                    const msg = new Paho.MQTT.Message(JSON.stringify({
+                        user: getFormattedNameAndTrip(currentUser.name, currentUser.trip),
+                        pcm: b64,
+                        rate: targetRate
+                    }));
+                    msg.destinationName = `nexuschat/${currentRoomId}/audio`;
+                    mqttClient.send(msg);
+                } catch (err) {}
+            };
+
+            source.connect(audioCaptureProcessor);
+            const silentGain = audioCaptureCtx.createGain();
+            silentGain.gain.value = 0;
+            audioCaptureProcessor.connect(silentGain);
+            silentGain.connect(audioCaptureCtx.destination);
+        } catch (e) {}
+    }
+
+    function stopAudioStreamingPipeline() {
+        try {
+            if (audioCaptureProcessor) {
+                audioCaptureProcessor.disconnect();
+                audioCaptureProcessor = null;
+            }
+            if (audioCaptureCtx) {
+                audioCaptureCtx.close();
+                audioCaptureCtx = null;
+            }
+        } catch (e) {}
+    }
+
+    function playIncomingPcmAudio(b64Pcm, sampleRate) {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!audioPlaybackCtx) {
+                audioPlaybackCtx = new AudioCtx();
+                audioNextPlayTime = audioPlaybackCtx.currentTime;
+            }
+            if (audioPlaybackCtx.state === 'suspended') {
+                audioPlaybackCtx.resume();
+            }
+            const bytes = base64ToBytes(b64Pcm);
+            const int16 = new Int16Array(bytes.buffer);
+            if (int16.length === 0) return;
+
+            const audioBuffer = audioPlaybackCtx.createBuffer(1, int16.length, sampleRate);
+            const channelData = audioBuffer.getChannelData(0);
+            for (let i = 0; i < int16.length; i++) {
+                channelData[i] = int16[i] / 0x8000;
+            }
+
+            const src = audioPlaybackCtx.createBufferSource();
+            src.buffer = audioBuffer;
+            src.connect(audioPlaybackCtx.destination);
+
+            const now = audioPlaybackCtx.currentTime;
+            if (audioNextPlayTime < now || audioNextPlayTime > now + 0.6) {
+                audioNextPlayTime = now + 0.03;
+            }
+            src.start(audioNextPlayTime);
+            audioNextPlayTime += audioBuffer.duration;
+        } catch (e) {}
+    }
+
+    function setStreamViewSize(size) {
+        streamViewSize = size;
+        isStreamsMinimized = false;
+        const minBtn = document.getElementById('btn-stream-minimize');
+        if (minBtn) minBtn.textContent = '➖ 最小化';
+        ['sm', 'md', 'lg'].forEach(s => {
+            const b = document.getElementById(`btn-stream-size-${s}`);
+            if (!b) return;
+            b.className = (s === size)
+                ? 'px-2 py-0.5 rounded bg-cyan-600/30 text-cyan-200 border border-cyan-500/40 cursor-pointer font-bold'
+                : 'px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer';
+        });
+        renderStreamsGrid();
+    }
+
+    function toggleMinimizeStreams() {
+        isStreamsMinimized = !isStreamsMinimized;
+        const grid = document.getElementById('streams-video-grid');
+        const minBtn = document.getElementById('btn-stream-minimize');
+        if (grid) {
+            if (isStreamsMinimized) grid.classList.add('hidden');
+            else grid.classList.remove('hidden');
+        }
+        if (minBtn) {
+            minBtn.textContent = isStreamsMinimized ? '🔼 展開する' : '➖ 最小化';
+        }
+    }
+
+    function toggleRemoteUserAudioMute(userName) {
+        if (mutedRemoteStreamUsers.has(userName)) mutedRemoteStreamUsers.delete(userName);
+        else mutedRemoteStreamUsers.add(userName);
+        renderStreamsGrid();
+    }
+
+    function requestFullscreenForElement(elId) {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+        } else if (el.requestFullscreen) {
+            el.requestFullscreen().catch(() => {});
+        } else if (el.webkitRequestFullscreen) {
+            el.webkitRequestFullscreen();
+        }
+    }
+
+    async function togglePictureInPictureForStream(userName, isLocal = false) {
+        try {
+            if (document.pictureInPictureElement) {
+                await document.exitPictureInPicture();
+                return;
+            }
+            if (isLocal && window._localStreamVideoEl && window._localStreamVideoEl.requestPictureInPicture) {
+                await window._localStreamVideoEl.requestPictureInPicture();
+                return;
+            }
+            const target = remotePipTargets.get(userName);
+            if (target && target.video && target.video.requestPictureInPicture) {
+                if (target.video.readyState < 2) await target.video.play();
+                await target.video.requestPictureInPicture();
+            } else {
+                showAuthNoticePopup('PiP非対応ブラウザ', 'お使いのブラウザまたは端末ではピクチャーインピクチャーが制限されています。');
+            }
+        } catch (e) {
+            showAuthNoticePopup('PiP起動エラー', '映像受信後にピクチャーインピクチャーボタンを押してください。');
+        }
+    }
+
+    function updateRemoteStreamCardFrame(userName, frameData) {
+        const safeId = 'remote_stream_' + encodeURIComponent(userName).replace(/[^a-zA-Z0-9_]/g, '_');
+        const img = document.getElementById(`${safeId}_img`);
+        if (img && frameData) {
+            img.src = frameData;
+            const pipObj = remotePipTargets.get(userName);
+            if (pipObj && pipObj.canvas && pipObj.ctx) {
+                const tempImg = new Image();
+                tempImg.onload = () => {
+                    pipObj.canvas.width = tempImg.width || 360;
+                    pipObj.canvas.height = tempImg.height || 202;
+                    pipObj.ctx.drawImage(tempImg, 0, 0, pipObj.canvas.width, pipObj.canvas.height);
+                };
+                tempImg.src = frameData;
+            }
+        } else if (!img && frameData) {
+            renderStreamsGrid();
+        }
+    }
+
+    function getStreamSizeClasses() {
+        if (streamViewSize === 'sm') return 'max-w-[160px] max-h-24';
+        if (streamViewSize === 'lg') return 'max-w-xl max-h-80';
+        return 'max-w-xs max-h-48';
+    }
+
+    function renderStreamsGrid() {
+        const container = document.getElementById('streams-container');
+        const grid = document.getElementById('streams-video-grid');
+        if (!container || !grid) return;
+
+        const now = Date.now();
+        for (const [k, v] of remoteStreamsMap.entries()) {
+            if (now - v.ts > 6000) {
+                remoteStreamsMap.delete(k);
+                remotePipTargets.delete(k);
+            }
+        }
+
+        if (!simulatedCallActive && remoteStreamsMap.size === 0) {
+            grid.innerHTML = '';
+            container.classList.add('hidden');
+            return;
+        }
+
+        container.classList.remove('hidden');
+        if (isStreamsMinimized) grid.classList.add('hidden');
+        else grid.classList.remove('hidden');
+
+        grid.innerHTML = '';
+        const sizeCls = getStreamSizeClasses();
+
+        if (simulatedCallActive) {
+            const myWrap = document.createElement('div');
+            myWrap.id = 'local_stream_card';
+            myWrap.className = 'relative bg-slate-900/95 border border-cyan-500/50 rounded-2xl overflow-hidden shadow-lg p-2 flex flex-col items-center';
+            if (window._localStreamVideoEl && !isCamOff) {
+                window._localStreamVideoEl.className = `${sizeCls} rounded-xl object-contain bg-black`;
+                myWrap.appendChild(window._localStreamVideoEl);
+            } else {
+                const badge = document.createElement('div');
+                badge.className = 'px-4 py-3 text-xs text-cyan-200 flex items-center gap-2';
+                badge.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span><span>🎧 あなたのボイス通話中</span>';
+                myWrap.appendChild(badge);
+            }
+            const footer = document.createElement('div');
+            footer.className = 'w-full flex items-center justify-between gap-2 mt-1.5 px-1';
+            footer.innerHTML = `
+                <span class="text-[10px] text-cyan-300 font-bold truncate">あなた (${window._localStreamMode === 'screen' ? '画面配信' : window._localStreamMode === 'front' ? 'カメラ' : '音声'})</span>
+                <div class="flex items-center gap-1">
+                    ${window._localStreamVideoEl && !isCamOff ? `<button type="button" onclick="togglePictureInPictureForStream('', true)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 border border-slate-700 cursor-pointer" title="ピクチャーインピクチャー">🪟 PiP</button>` : ''}
+                    <button type="button" onclick="requestFullscreenForElement('local_stream_card')" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 border border-slate-700 cursor-pointer" title="全画面表示">⛶</button>
+                </div>
+            `;
+            myWrap.appendChild(footer);
+            grid.appendChild(myWrap);
+        }
+
+        remoteStreamsMap.forEach((st) => {
+            const safeId = 'remote_stream_' + encodeURIComponent(st.user).replace(/[^a-zA-Z0-9_]/g, '_');
+            const isRemoteMuted = mutedRemoteStreamUsers.has(st.user);
+            const card = document.createElement('div');
+            card.id = safeId;
+            card.className = 'relative bg-slate-900/95 border border-indigo-500/50 rounded-2xl overflow-hidden shadow-lg p-2 flex flex-col items-center';
+
+            if (st.frame) {
+                const img = document.createElement('img');
+                img.id = `${safeId}_img`;
+                img.src = st.frame;
+                img.className = `${sizeCls} rounded-xl object-contain bg-black`;
+                card.appendChild(img);
+
+                if (!remotePipTargets.has(st.user)) {
+                    const pCanvas = document.createElement('canvas');
+                    pCanvas.width = 360;
+                    pCanvas.height = 202;
+                    const pCtx = pCanvas.getContext('2d');
+                    const pVideo = document.createElement('video');
+                    pVideo.muted = true;
+                    pVideo.playsInline = true;
+                    if (pCanvas.captureStream) {
+                        pVideo.srcObject = pCanvas.captureStream(15);
+                    }
+                    remotePipTargets.set(st.user, { canvas: pCanvas, ctx: pCtx, video: pVideo });
+                }
+            } else {
+                const badge = document.createElement('div');
+                badge.className = 'px-4 py-3 text-xs text-indigo-200 flex items-center gap-2';
+                badge.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-indigo-400 animate-ping"></span><span>🔊 ${escapeHtml(st.user)} 通話参加中</span>`;
+                card.appendChild(badge);
+            }
+
+            const footer = document.createElement('div');
+            footer.className = 'w-full flex items-center justify-between gap-2 mt-1.5 px-1';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'text-[10px] text-indigo-300 font-bold truncate max-w-[130px]';
+            nameSpan.textContent = st.user;
+            footer.appendChild(nameSpan);
+
+            const ctrlGroup = document.createElement('div');
+            ctrlGroup.className = 'flex items-center gap-1';
+
+            const muteBtn = document.createElement('button');
+            muteBtn.type = 'button';
+            muteBtn.className = isRemoteMuted
+                ? 'px-1.5 py-0.5 rounded bg-red-600/30 text-red-300 border border-red-500/40 text-[10px] font-bold cursor-pointer'
+                : 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] cursor-pointer';
+            muteBtn.textContent = isRemoteMuted ? '🔇 消音中' : '🔊 音消し';
+            muteBtn.onclick = () => toggleRemoteUserAudioMute(st.user);
+            ctrlGroup.appendChild(muteBtn);
+
+            if (st.frame) {
+                const pipBtn = document.createElement('button');
+                pipBtn.type = 'button';
+                pipBtn.className = 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-[10px] cursor-pointer';
+                pipBtn.textContent = '🪟 PiP';
+                pipBtn.title = 'ピクチャーインピクチャー';
+                pipBtn.onclick = () => togglePictureInPictureForStream(st.user, false);
+                ctrlGroup.appendChild(pipBtn);
+            }
+
+            const fsBtn = document.createElement('button');
+            fsBtn.type = 'button';
+            fsBtn.className = 'px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] cursor-pointer';
+            fsBtn.textContent = '⛶ 全画面';
+            fsBtn.onclick = () => requestFullscreenForElement(safeId);
+            ctrlGroup.appendChild(fsBtn);
+
+            footer.appendChild(ctrlGroup);
+            card.appendChild(footer);
+            grid.appendChild(card);
+        });
+    }
+
+    // =========================================================================
+    // 11. QRコード生成・カメラ＆画像リーダー・スタンプ・添付ファイル
+    // =========================================================================
+    function openQrModal() {
+        const box = document.getElementById('qrcode-container');
+        box.innerHTML = '';
+        if (window.QRCode) {
+            new QRCode(box, {
+                text: window.location.href,
+                width: 192,
+                height: 192,
+                colorDark: "#0f172a",
+                colorLight: "#ffffff"
+            });
+        }
+        document.getElementById('qr-modal').classList.remove('hidden');
+    }
+
+    async function openQrReaderModal() {
+        document.getElementById('qr-reader-modal').classList.remove('hidden');
+        const statusEl = document.getElementById('qr-scan-status');
+        const video = document.getElementById('qr-video-element');
+        const canvas = document.getElementById('qr-scan-canvas');
+        const ctx = canvas.getContext('2d');
+
+        try {
+            qrScannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+            video.srcObject = qrScannerStream;
+            await video.play();
+            statusEl.textContent = 'カメラ起動完了！QRコードを枠内に映してください。';
+
+            const scanLoop = () => {
+                if (!qrScannerStream) return;
+                if (video.readyState === video.HAVE_ENOUGH_DATA && window.jsQR) {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const code = jsQR(imgData.data, imgData.width, imgData.height);
+                    if (code && code.data) {
+                        handleDecodedQrString(code.data);
+                        return;
+                    }
+                }
+                qrScannerRafId = requestAnimationFrame(scanLoop);
+            };
+            qrScannerRafId = requestAnimationFrame(scanLoop);
+        } catch (e) {
+            statusEl.textContent = 'カメラにアクセスできませんでした。下の「画像ファイルから読み込む」をご利用ください。';
+        }
+    }
+
+    function closeQrReaderModal() {
+        if (qrScannerRafId) {
+            cancelAnimationFrame(qrScannerRafId);
+            qrScannerRafId = null;
+        }
+        if (qrScannerStream) {
+            qrScannerStream.getTracks().forEach(t => t.stop());
+            qrScannerStream = null;
+        }
+        closeModal('qr-reader-modal');
+    }
+
+    function handleQrImageUpload(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.width;
+                canvas.height = img.height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = window.jsQR ? jsQR(imgData.data, imgData.width, imgData.height) : null;
+                if (code && code.data) {
+                    handleDecodedQrString(code.data);
+                } else {
+                    showAuthNoticePopup('QR未検出', '画像からQRコードを読み取れませんでした。');
+                }
+            };
+            img.src = evt.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function handleDecodedQrString(rawText) {
+        closeQrReaderModal();
+        let roomId = rawText.trim();
+        if (roomId.includes('#')) roomId = roomId.split('#').pop();
+        if (roomId) window.location.hash = roomId;
+    }
+
+    function openStampsModal() {
+        const uploadSec = document.getElementById('stamp-upload-section');
+        if (roomData && roomData.stampLimit === 'owner' && !isCurrentUserRoomOwner()) {
+            uploadSec.classList.add('hidden');
+        } else {
+            uploadSec.classList.remove('hidden');
+        }
+        loadStampsGrid();
+        document.getElementById('stamps-modal').classList.remove('hidden');
+    }
+
+    function loadStampsGrid() {
+        const grid = document.getElementById('stamps-grid');
+        if (!grid) return;
+        grid.innerHTML = customStamps.map((s, idx) => {
+            if (s.startsWith('data:')) {
+                return `<button type="button" onclick="sendStampByIndex(${idx})" class="bg-slate-900 hover:bg-slate-800 p-2 rounded-xl border border-slate-800 flex items-center justify-center aspect-square cursor-pointer"><img src="${s}" class="w-full h-full object-cover rounded-lg"></button>`;
+            }
+            return `<button type="button" onclick="sendStampByIndex(${idx})" class="bg-slate-900 hover:bg-slate-800 p-2 rounded-xl border border-slate-800 flex items-center justify-center aspect-square text-2xl cursor-pointer">${s}</button>`;
+        }).join('');
+    }
+
+    function handleAddCustomStamp(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async function(evt) {
+            const compressed = await compressImageDataUrl(evt.target.result, 160, 0.72);
+            customStamps.push(compressed);
+            localStorage.setItem('nexus_custom_stamps', JSON.stringify(customStamps));
+            loadStampsGrid();
+            if (mqttClient && mqttClient.isConnected() && currentRoomId) {
+                try {
+                    const msg = new Paho.MQTT.Message(JSON.stringify({ type: 'stamp_sync', stamp: compressed }));
+                    msg.destinationName = `nexuschat/${currentRoomId}/control`;
+                    mqttClient.send(msg);
+                } catch (err) {}
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function sendStampByIndex(idx) {
+        const stampContent = customStamps[idx];
+        if (!stampContent) return;
+        closeModal('stamps-modal');
+        const nowFullDateTime = new Date().toLocaleString('ja-JP', {
+            month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+        });
+        const msgObj = {
+            id: Math.random().toString(36).substring(2, 10),
+            sender: getFormattedNameAndTrip(currentUser.name, currentUser.trip),
+            color: currentUser.color,
+            text: stampContent.startsWith('data:') ? '' : stampContent,
+            replies: [],
+            file: stampContent.startsWith('data:') ? { name: 'stamp.jpg', type: 'image/jpeg', data: stampContent } : null,
+            time: nowFullDateTime,
+            edited: false
+        };
+        saveAndBroadcastMessage(msgObj);
+    }
+
+    function handleFileUpload(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async function(evt) {
+            let finalData = evt.target.result;
+            let finalType = file.type || 'application/octet-stream';
+            if (finalType.startsWith('image/')) {
+                finalData = await compressImageDataUrl(finalData, 760, 0.78);
+                finalType = 'image/jpeg';
+            }
+            attachedFile = { name: file.name, type: finalType, data: finalData };
+            document.getElementById('attached-filename').textContent = file.name;
+            document.getElementById('attached-file-preview').classList.remove('hidden');
+            document.getElementById('attached-file-preview').classList.add('flex');
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function clearAttachedFile() {
+        attachedFile = null;
+        const input = document.getElementById('file-upload-input');
+        if (input) input.value = '';
+        document.getElementById('attached-file-preview').classList.add('hidden');
+        document.getElementById('attached-file-preview').classList.remove('flex');
+    }
+
+    function handleMessageKeyDown(e) {
+        if (currentUser.sendMode === 'pc' && e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    }
+
+    function handleTypingInput() {
+        const el = document.getElementById('message-input');
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+    }
+
+    function updateUserDisplay() {
+        document.getElementById('current-user-display').textContent = `You: ${getFormattedNameAndTrip(currentUser.name, currentUser.trip)}`;
+        document.getElementById('key-guide-text').textContent = (currentUser.sendMode === 'pc')
+            ? 'Enterで送信 / Shift+Enterで改行'
+            : 'Enterで改行 / 送信はボタンのみ';
+    }
+
+    function checkPushNotification(msg) {
+        if (!msg || msg.sender === getFormattedNameAndTrip(currentUser.name, currentUser.trip)) return;
+        const isMentioned = msg.text && msg.text.includes(`@${currentUser.name}`);
+        if ((isMentioned || currentUser.pushNotification) && window.Notification && Notification.permission === "granted") {
+            new Notification(isMentioned ? `🔔 【メンション】${msg.sender}` : `💬 ${msg.sender}`, {
+                body: msg.text || 'ファイルを送信しました'
+            });
+        }
+    }
+
+    function copyShareUrl() {
+        const dummy = document.createElement('textarea');
+        document.body.appendChild(dummy);
+        dummy.value = window.location.href;
+        dummy.select();
+        document.execCommand('copy');
+        document.body.removeChild(dummy);
+        showAuthNoticePopup('🔗 URLコピー完了', '招待URLをクリップボードにコピーしました！');
+    }
+
+    function removeCurrentRoomFromHistoryAndGoHome() {
+        if (currentRoomId) {
+            let history = JSON.parse(localStorage.getItem('nexus_history') || '[]');
+            history = history.filter(h => h.id !== currentRoomId);
+            localStorage.setItem('nexus_history', JSON.stringify(history));
+        }
+        goToHome();
+    }
+</script>
+
+</body>
+</html>
